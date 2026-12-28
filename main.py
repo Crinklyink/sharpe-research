@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from accelerator import detect_accelerator
+from accelerator import detect_accelerator, gpu_rolling_metric
 from backtest_engine import (
     DEFAULT_ANNUAL_RF,
     TRADING_DAYS,
@@ -42,6 +42,7 @@ from compound_and_timing import (
     run_rebalance_offset_dispersion,
 )
 from data_client import MassiveDataClient, build_eligibility_mask
+from ensemble_engine import run_gpu_ensemble_suite
 from sharpe_optimizer import (
     build_extended_signal_bank,
     generate_live_buy_hold_sell_board,
@@ -93,9 +94,10 @@ def main() -> None:
     if "SPY" not in closes.columns:
         raise RuntimeError("SPY benchmark not found in market data.")
 
-    # 2. Precompute returns, point-in-time hygiene masks, and extended signal library
+    # 2. Precompute returns, GPU 60d volatility (exact min_periods=60 match to Pandas), hygiene masks & signal bank
     rets = closes.pct_change(fill_method=None)
-    vol_60 = rets.rolling(60).std(ddof=1) * np.sqrt(TRADING_DAYS)
+    gpu_v60 = gpu_rolling_metric(rets.values, lookback=60, skip_days=0, min_periods=60, daily_rf=0.0, mode="vol")
+    vol_60 = pd.DataFrame(gpu_v60, index=closes.index, columns=closes.columns) if gpu_v60 is not None else rets.rolling(60).std(ddof=1) * np.sqrt(TRADING_DAYS)
 
     clean_mask = build_eligibility_mask(closes, volumes, rets, exclude_etfs=False)
     pure_stock_mask = build_eligibility_mask(closes, volumes, rets, exclude_etfs=True)
@@ -104,9 +106,9 @@ def main() -> None:
         min_ann_vol=None, max_ann_vol=None, max_single_day_move=None, max_price=1e15, exclude_etfs=False,
     )
 
-    print("[Signals] Computing Sharpe, Skip-Sharpe, Sortino, MultiSkip & FastMulti signal bank...")
+    print("[Signals] Computing Sharpe, Skip-Sharpe, Sortino, Pullback-in-Uptrend, Beta-Hedged IdioAlpha & Low-Vol signal bank...")
     signals = compute_signal_library(closes, rets, annual_rf=args.rf)
-    signal_bank, log_r12, log_r6 = build_extended_signal_bank(closes, rets, signals, clean_mask)
+    signal_bank, log_r12, log_r6 = build_extended_signal_bank(closes, rets, signals, clean_mask, vol_60=vol_60, annual_rf=args.rf)
     core_signal = signals["SkipSharpe_252_21"]
     raw_legacy_signal = signals["Sharpe_60d"]
     start_idx = 252
@@ -121,7 +123,17 @@ def main() -> None:
     grand_champ_key = "Limit >= 2.0 | GRAND CHAMPION Max-Sharpe (4T Skip12-1 + Downside VT20%)"
     grand_champ = tier_results[grand_champ_key]
 
-    # Load or run 16-Core Numba Parallel Research Sweep (24,750 strategies)
+    # 3B. 6-FACTOR ORTHOGONAL GPU SUPER-ENSEMBLE ENGINE (500,000,000-Portfolio Full-Throttle RX 7900 XT Search)
+    print("[Ensemble] Running 6-Factor Orthogonal GPU Super-Ensemble Suite (500,000,000 portfolios on GPU)...")
+    ensemble_bundle = run_gpu_ensemble_suite(
+        closes, rets, vol_60, signal_bank, log_r12, log_r6, clean_mask,
+        initial_capital=args.capital, slippage_bps=args.slippage_bps,
+        execution_lag=args.lag, annual_rf=args.rf, n_gpu_ensembles=500_000_000,
+    )
+    apex_res = ensemble_bundle["ensembles"][ensemble_bundle["apex_key"]]
+    turbo_res = ensemble_bundle["ensembles"][ensemble_bundle["turbo_key"]]
+
+    # Load or run GPU / 16-Core Parallel Research Sweep (40,500 strategies)
     sweep_df = run_or_load_parallel_sweep(
         closes, rets, vol_60, signal_bank, log_r12, log_r6, clean_mask,
         cache_csv=REPORTS_DIR / "massive_parallel_research_sweep.csv",
@@ -189,23 +201,23 @@ def main() -> None:
 
     half_life_skip = compute_signal_half_life(closes, core_signal, clean_mask, top_n=10, start_idx=start_idx, execution_lag=args.lag)
     half_life_raw = compute_signal_half_life(closes, raw_legacy_signal, clean_mask, top_n=10, start_idx=start_idx, execution_lag=args.lag)
-    rolling_horizons = compute_rolling_horizon_stats(grand_champ.equity_curve, spy_eq)
-    monthly_returns_matrix = compute_monthly_returns_matrix(grand_champ.daily_returns)
+    rolling_horizons = compute_rolling_horizon_stats(apex_res.equity_curve, spy_eq)
+    monthly_returns_matrix = compute_monthly_returns_matrix(apex_res.daily_returns)
     rebalance_offset_dispersion = run_rebalance_offset_dispersion(closes, rets, core_signal, clean_mask, core_result.config, vol_df=vol_60)
 
-    # 6. Compound Interest, Monthly DCA, Slippage Drag & 10-Year Monte Carlo (on Grand Champion!)
-    print("[Compounding] Computing Compound Interest, DCA & 10-Year Block-Bootstrap Monte Carlo (Grand Champion)...")
-    compound_breakdown = compute_compound_breakdown(grand_champ.daily_returns, initial_capital=args.capital, monthly_contribution=0.0)
+    # 6. Compound Interest, Monthly DCA, Slippage Drag & 10-Year GPU Monte Carlo (on APEX Super-Ensemble!)
+    print("[Compounding] Computing Compound Interest, DCA & 2,000,000-Path GPU Monte Carlo (APEX Super-Ensemble)...")
+    compound_breakdown = compute_compound_breakdown(apex_res.daily_returns, initial_capital=args.capital, monthly_contribution=0.0)
     dca_amounts = sorted(set([0.0, 250.0, float(args.monthly_dca), 1_000.0]))
-    dca_curves, dca_summary = run_dca_schedule_comparison(grand_champ.daily_returns, spy_rets, initial_capital=args.capital, monthly_amounts=dca_amounts)
-    spy_dca_ref = compute_compound_breakdown(spy_rets.reindex(grand_champ.daily_returns.index).fillna(0.0), initial_capital=args.capital, monthly_contribution=args.monthly_dca)
+    dca_curves, dca_summary = run_dca_schedule_comparison(apex_res.daily_returns, spy_rets, initial_capital=args.capital, monthly_amounts=dca_amounts)
+    spy_dca_ref = compute_compound_breakdown(spy_rets.reindex(apex_res.daily_returns.index).fillna(0.0), initial_capital=args.capital, monthly_contribution=args.monthly_dca)
 
     mc_raw, mc_cons = run_block_bootstrap_monte_carlo(
-        grand_champ.daily_returns,
+        apex_res.daily_returns,
         initial_capital=args.capital,
         monthly_contribution=args.monthly_dca,
         years=10,
-        n_sims=100_000,
+        n_sims=2_000_000,
         block_size=10,
         haircut_annual=0.25,
     )
@@ -235,6 +247,11 @@ def main() -> None:
     missed_opportunities = find_top_missed_opportunities(closes, rets, core_signal, clean_mask, core_result, top_k=25)
 
     # 8. Save all structured CSV reports
+    ensemble_bundle["ensemble_summary"].to_csv(REPORTS_DIR / "ensemble_champions.csv", index=False)
+    ensemble_bundle["sleeve_summary"].to_csv(REPORTS_DIR / "ensemble_sleeves.csv", index=False)
+    ensemble_bundle["margin_scaling"].to_csv(REPORTS_DIR / "ensemble_margin_scaling.csv", index=False)
+    ensemble_bundle["apex_ticket"].to_csv(REPORTS_DIR / "live_apex_ensemble_ticket.csv", index=False)
+    ensemble_bundle["turbo_ticket"].to_csv(REPORTS_DIR / "live_turbo_ensemble_ticket.csv", index=False)
     tier_summary.to_csv(REPORTS_DIR / "sharpe_limit_tier_champions.csv", index=False)
     grand_champ.events_df.to_csv(REPORTS_DIR / "buy_hold_sell_trade_log.csv", index=False)
     live_board.to_csv(REPORTS_DIR / "live_buy_hold_sell_signals.csv", index=False)
@@ -250,7 +267,7 @@ def main() -> None:
     missed_opportunities.to_csv(REPORTS_DIR / "missed_never_held_winners.csv", index=False)
     core_result.trades_df.to_csv("massive_sharpe_backtest_trades.csv", index=False)
 
-    # 9. Build all 11 Charts + 7-Tab Interactive HTML Dashboard
+    # 9. Build all 12 Charts + 8-Tab Interactive HTML Dashboard
     bundle = {
         "accelerator": acc,
         "audit": audit,
@@ -258,6 +275,7 @@ def main() -> None:
         "monthly_dca": args.monthly_dca,
         "sharpe_limit": args.sharpe_limit,
         "hold_limit": args.hold_limit,
+        "ensemble_bundle": ensemble_bundle,
         "grand_champ_key": grand_champ_key,
         "grand_champ": grand_champ,
         "tier_results": tier_results,
@@ -296,12 +314,35 @@ def main() -> None:
     }
 
     if not args.no_charts:
-        print("[Charts] Generating 11 high-DPI research PNGs & 7-tab interactive Plotly HTML dashboard...")
+        print("[Charts] Generating 13 high-DPI research PNGs & 8-tab interactive Plotly HTML dashboard...")
         chart_paths = generate_all_static_charts(bundle, CHARTS_DIR)
         dash_path = build_interactive_html_dashboard(bundle, REPORTS_DIR / "sharpe_research_dashboard.html")
         print(f"[Charts] Saved {len(chart_paths)} PNGs in {CHARTS_DIR}/ and dashboard at {dash_path}")
 
     # 10. Print Executive Console Summary
+    print("\n" + "=" * 102)
+    print(f"  6-SLEEVE GPU SUPER-ENSEMBLE CHAMPIONS ({ensemble_bundle['gpu_n_evaluated']:,} Portfolios in {ensemble_bundle['gpu_ms']:.1f}ms on {ensemble_bundle['gpu_backend']})")
+    print("=" * 102)
+    print(f"{'Ensemble':<56} | {'$10k End':>9} | {'CAGR':>6} | {'Sharpe':>6} | {'Sort':>5} | {'MDD':>6} | {'IS/OOS':>11} | {'Cash':>4}")
+    print("-" * 102)
+    for _, r in ensemble_bundle["ensemble_summary"].iterrows():
+        print(
+            f"{r['Ensemble'][:56]:<56} | ${r['Final_Dollars']:>8,.0f} | {r['CAGR']:>5.1%} | "
+            f"{r['Sharpe']:>6.2f} | {r['Sortino']:>5.2f} | {r['Max_Drawdown']:>5.1%} | "
+            f"{r['IS_Sharpe']:>5.2f}/{r['OOS_Sharpe']:<5.2f} | {r['Avg_Cash_Pct']:>3.0%}"
+        )
+
+    print("\n--- MARGIN-COST-ADJUSTED SCALING (Net of 6.5%/yr Borrow Cost on Borrowed Portion) ---")
+    ms_disp = ensemble_bundle["margin_scaling"].copy()
+    ms_disp["Final_Dollars"] = ms_disp["Final_Dollars"].map(lambda x: f"${x:,.0f}")
+    ms_disp["CAGR"] = ms_disp["CAGR"].map(lambda x: f"{x:+.1%}")
+    ms_disp["Max_Drawdown"] = ms_disp["Max_Drawdown"].map(lambda x: f"{x:.1%}")
+    ms_disp["Sharpe"] = ms_disp["Sharpe"].map(lambda x: f"{x:.2f}")
+    ms_disp["Sortino"] = ms_disp["Sortino"].map(lambda x: f"{x:.2f}")
+    ms_disp["IS_Sharpe"] = ms_disp["IS_Sharpe"].map(lambda x: f"{x:.2f}")
+    ms_disp["OOS_Sharpe"] = ms_disp["OOS_Sharpe"].map(lambda x: f"{x:.2f}")
+    print(ms_disp.to_string(index=False))
+
     print("\n" + "=" * 96)
     print("  4-TRANCHE VERIFIED SHARPE-LIMIT TIER CHAMPIONS (>= 1.0 | >= 2.0 | >= 2.5 | >= 3.0)")
     print("=" * 96)
@@ -314,23 +355,32 @@ def main() -> None:
             f"{r['IS_Sharpe']:>5.2f}/{r['OOS_Sharpe']:<5.2f} | {r['Avg_Cash_Pct']:>3.0%}"
         )
 
-    print(f"\n--- GRAND CHAMPION COMPOUND INTEREST BREAKDOWN ($10k Start, $0/mo DCA) ---")
+    print(f"\n--- APEX SUPER-ENSEMBLE COMPOUND INTEREST BREAKDOWN ($10k Start, $0/mo DCA) ---")
     cb = compound_breakdown.iloc[-1]
     print(f"  Initial Principal:               ${cb['Principal']:>10,.2f}")
     print(f"  + Simple (Non-Compounded) Gain:  ${cb['Simple_Gain']:>10,.2f}")
     print(f"  + Pure Compound Interest Bonus:  ${cb['Compound_Bonus_Dollars']:>10,.2f}  <-- Growth-on-Growth!")
-    print(f"  = Ending Compounded Wealth:      ${cb['Compounded_Balance']:>10,.2f}  (Sharpe {grand_champ.metrics['Sharpe']:.2f} | Sortino {grand_champ.metrics['Sortino']:.2f})")
+    print(f"  = Ending Compounded Wealth:      ${cb['Compounded_Balance']:>10,.2f}  (Sharpe {apex_res.metrics['Sharpe']:.2f} | Sortino {apex_res.metrics['Sortino']:.2f})")
 
-    print("\n--- GRAND CHAMPION MONTHLY DCA COMPOUNDING SUMMARY ---")
+    print("\n--- APEX SUPER-ENSEMBLE MONTHLY DCA COMPOUNDING SUMMARY ---")
     print(dca_summary.to_string(index=False))
 
-    print(f"\n--- LIVE ACTIONABLE BUY / HOLD / SELL SIGNAL BOARD (As of {closes.index[-1].strftime('%Y-%m-%d')} | Buy>={args.sharpe_limit:.1f} / Hold>={args.hold_limit:.1f}) ---")
+    print(f"\n--- UNIFIED LIVE APEX SUPER-ENSEMBLE ORDER TICKET (As of {closes.index[-1].strftime('%Y-%m-%d')} | ${args.capital:,.0f} Cash Account) ---")
+    at_disp = ensemble_bundle["apex_ticket"][
+        ["Action", "Ticker", "Sleeve_Votes", "Sleeves", "Price", "Target_Weight", "Target_Dollars", "Est_Shares", "Stop_Price_15pct", "Sharpe_12m1m"]
+    ].copy()
+    if not at_disp.empty:
+        at_disp["Target_Weight"] = at_disp["Target_Weight"].map(lambda x: f"{x:.1%}" if x > 0 else "-")
+        at_disp["Target_Dollars"] = at_disp["Target_Dollars"].map(lambda x: f"${x:,.0f}" if x > 0 else "-")
+        print(at_disp.to_string(index=False))
+
+    print(f"\n--- SINGLE-TIER LIVE BUY / HOLD / SELL SIGNAL BOARD (Buy>={args.sharpe_limit:.1f} / Hold>={args.hold_limit:.1f}) ---")
     disp_cols = ["Rank", "Ticker", "Action", "Price", "Stop_Price_15pct", "Sharpe_12m1m", "Sharpe_FastMulti", "Return_12m1m", "Sharpe_Limits_Passed", "Signal_Reason"]
-    lb_disp = live_board.head(18)[disp_cols].copy()
+    lb_disp = live_board.head(14)[disp_cols].copy()
     lb_disp["Return_12m1m"] = lb_disp["Return_12m1m"].map(lambda x: f"{x:+.1%}" if pd.notna(x) else "-")
     print(lb_disp.to_string(index=False))
 
-    print(f"\nCompleted full upgraded research pipeline in {time.time() - t_start:.1f}s.")
+    print(f"\nCompleted full upgraded v3.0 GPU Super-Ensemble pipeline in {time.time() - t_start:.1f}s.")
 
 
 if __name__ == "__main__":

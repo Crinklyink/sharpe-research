@@ -12,10 +12,11 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from accelerator import detect_accelerator, gpu_rolling_metric
+from accelerator import detect_accelerator, gpu_evaluate_ensembles, gpu_mega_ensemble_search, gpu_rolling_metric
 from backtest_engine import BacktestConfig, compute_signal_library, run_backtest
 from compound_and_timing import compute_compound_breakdown
 from data_client import build_eligibility_mask, is_clean_ticker_symbol
+from ensemble_engine import build_live_ensemble_order_ticket, get_six_distinct_sleeves
 from sharpe_optimizer import BHSConfig, build_extended_signal_bank, run_bhs_strategy
 
 
@@ -123,6 +124,61 @@ class TestQuantEngineIntegrity(unittest.TestCase):
             cpu_sh = (np.sqrt(252.0) * ex.rolling(60, min_periods=48).mean() / ex.rolling(60, min_periods=48).std(ddof=1)).values
             both = ~np.isnan(gpu_sh) & ~np.isnan(cpu_sh)
             self.assertLess(float(np.max(np.abs(gpu_sh[both] - cpu_sh[both]))), 1e-4)
+
+    def test_gpu_ensemble_kernel_and_unified_ticket(self) -> None:
+        """Verify OpenCL GPU ensemble evaluator matches exact NumPy math and unified ticket is valid."""
+        rng = np.random.default_rng(79)
+        T, M, E = 500, 6, 128
+        S = rng.normal(0.0012, 0.014, size=(T, M)).astype(np.float64)
+        W = rng.dirichlet(np.ones(M), size=E).astype(np.float64)
+        daily_rf = (1.0 + 0.0445) ** (1.0 / 252.0) - 1.0
+
+        gpu_out, _backend, _ms = gpu_evaluate_ensembles(S, W, daily_rf=daily_rf)
+        self.assertEqual(gpu_out.shape, (E, 7))
+
+        # Exact NumPy reference verification
+        port = S @ W.T  # (T, E)
+        eq = np.cumprod(1.0 + port, axis=0)
+        final_10k = 10000.0 * eq[-1]
+        cagr = eq[-1] ** (252.0 / T) - 1.0
+        ex = port - daily_rf
+        sh = np.sqrt(252.0) * ex.mean(axis=0) / ex.std(axis=0, ddof=1)
+        mdd = (eq / np.maximum.accumulate(eq, axis=0) - 1.0).min(axis=0)
+        mid = T // 2
+        is_sh = np.sqrt(252.0) * ex[:mid].mean(axis=0) / ex[:mid].std(axis=0, ddof=1)
+        oos_sh = np.sqrt(252.0) * ex[mid:].mean(axis=0) / ex[mid:].std(axis=0, ddof=1)
+
+        np.testing.assert_allclose(gpu_out[:, 0], final_10k, rtol=1e-4, atol=1e-1)
+        np.testing.assert_allclose(gpu_out[:, 1], cagr, rtol=1e-3, atol=1e-4)
+        np.testing.assert_allclose(gpu_out[:, 2], sh, rtol=1e-3, atol=1e-3)
+        np.testing.assert_allclose(gpu_out[:, 4], mdd, rtol=1e-3, atol=1e-4)
+        np.testing.assert_allclose(gpu_out[:, 5], is_sh, rtol=1e-3, atol=1e-3)
+        np.testing.assert_allclose(gpu_out[:, 6], oos_sh, rtol=1e-3, atol=1e-3)
+
+        # Verify Kernel 5 (FP32 On-GPU RNG Multi-Million Ensemble Search) returns valid normalized weights
+        mega = gpu_mega_ensemble_search(S, total_ensembles=131_072, daily_rf=daily_rf, max_single_w=0.45, n_cloud=256)
+        self.assertGreaterEqual(mega["n_evaluated"], 10_000)
+        self.assertEqual(mega["w_max_sharpe"].shape, (M,))
+        self.assertAlmostEqual(float(mega["w_max_sharpe"].sum()), 1.0, places=3)
+        self.assertLessEqual(float(mega["w_max_sharpe"].max()), 0.455)
+
+        # Verify unified multi-sleeve order ticket on synthetic market
+        closes, volumes = _make_synthetic_market(n_days=380, n_stocks=12, seed=99)
+        rets = closes.pct_change(fill_method=None)
+        vol_60 = rets.rolling(60).std(ddof=1) * np.sqrt(252)
+        mask = build_eligibility_mask(closes, volumes, rets, min_ann_vol=0.05, max_ann_vol=2.0)
+        signals = compute_signal_library(closes, rets)
+        bank, lr12, lr6 = build_extended_signal_bank(closes, rets, signals, mask)
+        cfgs = get_six_distinct_sleeves(initial_capital=20_000.0)
+        align_dt = closes.index[252 + 31]
+        s_res = {c.name: run_bhs_strategy(closes, rets, vol_60, bank, lr12, lr6, mask, c, align_start_date=align_dt) for c in cfgs}
+        w_eq = {c.name: 1.0 / len(cfgs) for c in cfgs}
+        ticket = build_live_ensemble_order_ticket(closes, vol_60, bank, lr12, lr6, mask, cfgs, s_res, w_eq, capital=20_000.0)
+        if not ticket.empty:
+            self.assertLessEqual(float(ticket["Target_Weight"].sum()), 1.005)
+            self.assertTrue((ticket["Target_Dollars"] >= 0).all())
+            self.assertTrue((ticket["Est_Shares"] >= 0).all())
+            self.assertTrue(set(ticket["Action"].unique()).issubset({"STRONG BUY", "BUY / ADD", "BUY", "HOLD (CORE)", "HOLD", "SELL"}))
 
 
 if __name__ == "__main__":
