@@ -245,18 +245,19 @@ def main() -> None:
 
     print(f"\n[STAGE 2: GPU ENSEMBLE ENGINE] Launching {args.ensembles:,} 8-sleeve ensembles on RX 7900 XT (100% FP32 GPU)...")
     mega = gpu_mega_ensemble_search(
-        ret_df.values, total_ensembles=args.ensembles, daily_rf=daily_rf, max_single_w=0.45, n_cloud=5000, seed=7900,
+        ret_df.values, total_ensembles=args.ensembles, daily_rf=daily_rf, max_single_w=0.45, n_cloud=5000, seed=7900, verbose=True,
     )
     dt_ens = mega["elapsed_ms"] / 1000.0
     print(f"  >>> DONE! {mega['n_evaluated']:,} ensembles in {dt_ens:.2f}s = {mega['n_evaluated'] / dt_ens:,.0f} ensembles/sec on {mega['backend']}!")
 
     spy_r = rets["SPY"].reindex(ret_df.index).fillna(0.0)
-    print("\n  --- VERIFIED EXACT FP64 CHAMPIONS FROM 100,000,000-ENSEMBLE GPU SEARCH ---")
+    lbl_n = f"{mega['n_evaluated'] / 1e9:.1f}B" if mega["n_evaluated"] >= 1e9 else f"{mega['n_evaluated'] / 1e6:.0f}M"
+    print(f"\n  --- VERIFIED EXACT FP64 CHAMPIONS FROM {mega['n_evaluated']:,}-ENSEMBLE GPU SEARCH ---")
     for lbl, wv in [
-        ("100M GPU MAX-SHARPE (IS&OOS>=1.25)", mega["w_max_sharpe"]),
-        ("100M GPU MAX-RETURN (Sh>=1.35)", mega["w_max_return"]),
-        ("100M GPU MAX-CALMAR (MDD>=-28%)", mega["w_max_calmar"]),
-        ("100M STRICT WALK-FORWARD (IS Only)", mega["w_walk_forward"]),
+        (f"{lbl_n} GPU MAX-SHARPE (IS&OOS>=1.25)", mega["w_max_sharpe"]),
+        (f"{lbl_n} GPU MAX-RETURN (Sh>=1.35)", mega["w_max_return"]),
+        (f"{lbl_n} GPU MAX-CALMAR (MDD>=-28%)", mega["w_max_calmar"]),
+        (f"{lbl_n} STRICT WALK-FORWARD (IS Only)", mega["w_walk_forward"]),
     ]:
         wn = wv / max(1e-9, wv.sum())
         sr = pd.Series(ret_df.values @ wn, index=ret_df.index)
