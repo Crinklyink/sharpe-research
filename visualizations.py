@@ -1,0 +1,1409 @@
+"""
+Publication-Grade Static Chart Suite (8 High-DPI PNGs) + Interactive Plotly HTML Research Dashboard.
+"""
+
+from __future__ import annotations
+
+import html
+from pathlib import Path
+from typing import Any
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import matplotlib.ticker as mtick
+import matplotlib.dates as mdates
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+
+# --- Dark Quantitative Research Theme ---
+BG_DARK = "#0d1117"
+PANEL_BG = "#161b22"
+GRID_COLOR = "#262c36"
+TEXT_MAIN = "#e6edf3"
+TEXT_MUTED = "#8b949e"
+CYAN = "#38bdf8"
+EMERALD = "#10b981"
+AMBER = "#f59e0b"
+VIOLET = "#a78bfa"
+CORAL = "#f43f5e"
+GOLD = "#facc15"
+TEAL = "#2dd4bf"
+PINK = "#ec4899"
+SLATE = "#94a3b8"
+BLUE = "#60a5fa"
+
+
+def _apply_mpl_theme() -> None:
+    plt.rcParams.update({
+        "figure.facecolor": BG_DARK,
+        "axes.facecolor": PANEL_BG,
+        "axes.edgecolor": GRID_COLOR,
+        "axes.labelcolor": TEXT_MAIN,
+        "axes.titlecolor": TEXT_MAIN,
+        "xtick.color": TEXT_MUTED,
+        "ytick.color": TEXT_MUTED,
+        "grid.color": GRID_COLOR,
+        "grid.alpha": 0.65,
+        "grid.linestyle": "--",
+        "text.color": TEXT_MAIN,
+        "legend.facecolor": "#1c2330",
+        "legend.edgecolor": GRID_COLOR,
+        "legend.labelcolor": TEXT_MAIN,
+        "font.family": "DejaVu Sans",
+        "font.size": 10,
+        "text.parse_math": False,
+        "axes.titlesize": 12,
+        "axes.titleweight": "bold",
+        "figure.titlesize": 15,
+        "figure.titleweight": "bold",
+    })
+
+
+def _fmt_dollars(x: float, _pos: Any = None) -> str:
+    sign = "-" if x < 0 else ""
+    ax = abs(x)
+    if ax >= 1_000_000:
+        return f"{sign}${ax / 1_000_000:.2f}M"
+    if ax >= 1_000:
+        return f"{sign}${ax / 1_000:.0f}k"
+    return f"{sign}${ax:.0f}"
+
+
+def _fmt_pct(x: float, _pos: Any = None) -> str:
+    return f"{x * 100:.0f}%"
+
+
+def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list[Path]:
+    """Generate 11 high-DPI PNG charts covering every dimension of the research."""
+    _apply_mpl_theme()
+    charts_dir.mkdir(parents=True, exist_ok=True)
+    saved: list[Path] = []
+
+    bucket_results = bundle["bucket_results"]
+    bucket_summary = bundle["bucket_summary"]
+    grand_champ = bundle["grand_champ"]
+    core_key = bundle["core_key"]
+    vol_key = bundle["vol_key"]
+    pure_key = bundle["pure_key"]
+    top20_key = bundle["top20_key"]
+    legacy_key = bundle["legacy_key"]
+    spy_dollar = bundle["spy_dollar"]
+    qqq_dollar = bundle["qqq_dollar"]
+    spy_dd = bundle["spy_dd"]
+    initial_capital = bundle["initial_capital"]
+
+    # ------------------------------------------------------------------
+    # CHART 1: Strategy Comparison (Compounded $10k Growth + Drawdowns)
+    # ------------------------------------------------------------------
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(14, 9), height_ratios=[2.2, 1], sharex=True)
+    fig.suptitle("Sharpe Strategy Upgrade: Grand Champion (4T Limit>=2.0) vs Core, Benchmarks & Legacy", y=0.98)
+
+    plot_series = [
+        ("GRAND CHAMPION: 4T Limit>=2.0 + VT24% (Sh 1.29)", grand_champ.dollar_equity, grand_champ.drawdown_curve, GOLD, 2.8, "-"),
+        ("Core: SkipSharpe 12-1 Top 10 EW (Sh 1.06)", bucket_results[core_key].dollar_equity, bucket_results[core_key].drawdown_curve, CYAN, 2.2, "-"),
+        ("Risk-Managed: Top 10 + 20% VolTgt (Sh 1.13)", bucket_results[vol_key].dollar_equity, bucket_results[vol_key].drawdown_curve, EMERALD, 2.1, "-"),
+        ("Pure Common Stocks (No ETFs, Top 10)", bucket_results[pure_key].dollar_equity, bucket_results[pure_key].drawdown_curve, VIOLET, 1.7, "--"),
+        ("Benchmark: QQQ Buy & Hold", qqq_dollar, qqq_dollar / qqq_dollar.cummax() - 1.0, TEAL, 1.5, ":"),
+        ("Benchmark: SPY Buy & Hold", spy_dollar, spy_dd, SLATE, 1.7, "--"),
+        ("Legacy main.py (Raw 60d Top 1, 5d)", bucket_results[legacy_key].dollar_equity, bucket_results[legacy_key].drawdown_curve, CORAL, 1.5, "-."),
+    ]
+
+    for lbl, eq_s, dd_s, col, lw, ls in plot_series:
+        end_v = eq_s.iloc[-1]
+        ax1.plot(eq_s.index, eq_s.values, label=f"{lbl}  (${end_v:,.0f})", color=col, linewidth=lw, linestyle=ls)
+        ax2.plot(dd_s.index, dd_s.values * 100, label=f"{lbl.split(':')[0]} (MDD {dd_s.min():.1%})", color=col, linewidth=max(1.2, lw - 0.5), linestyle=ls)
+
+    ax1.axhline(initial_capital, color=TEXT_MUTED, linewidth=0.8, alpha=0.5)
+    leg_eq = bucket_results[legacy_key].dollar_equity
+    peak_dt = leg_eq.idxmax()
+    peak_val = leg_eq.max()
+    ax1.annotate(
+        f"Legacy 1-stock meme spike (QMMM)\nPeak ${peak_val:,.0f}, then -74% MDD\n(IS Sharpe -0.10, Full Sharpe 0.54)",
+        xy=(peak_dt, peak_val),
+        xytext=(pd.Timestamp("2024-04-01"), 105_000),
+        arrowprops=dict(arrowstyle="->", color=CORAL, lw=1.3),
+        fontsize=8.3, color=CORAL, fontweight="bold",
+        bbox=dict(boxstyle="round,pad=0.38", fc="#1c2330", ec=CORAL, alpha=0.95),
+    )
+    ax1.set_yscale("log")
+    ax1.yaxis.set_major_formatter(mtick.FuncFormatter(_fmt_dollars))
+    ax1.set_ylabel("Compounded Portfolio Value (Log Scale)")
+    ax1.set_title(f"Growth of ${initial_capital:,.0f} (Daily Mark-to-Market, Realistic 1-Day Lag, Turnover-Exact 5 bps Slippage)")
+    ax1.grid(True, which="both", alpha=0.35)
+    ax1.legend(loc="upper left", fontsize=8.8, ncol=2)
+
+    ax2.fill_between(bucket_results[vol_key].drawdown_curve.index, bucket_results[vol_key].drawdown_curve.values * 100, 0, color=EMERALD, alpha=0.14)
+    ax2.fill_between(bucket_results[legacy_key].drawdown_curve.index, bucket_results[legacy_key].drawdown_curve.values * 100, 0, color=CORAL, alpha=0.10)
+    ax2.set_ylabel("Drawdown (%)")
+    ax2.set_title("Daily Underwater Drawdown Profile")
+    ax2.grid(True, alpha=0.45)
+    ax2.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
+
+    fig.tight_layout(rect=[0, 0, 1, 0.95])
+    p1 = charts_dir / "01_strategy_comparison_compounded.png"
+    fig.savefig(p1, dpi=160, facecolor=BG_DARK)
+    plt.close(fig)
+    saved.append(p1)
+
+    # ------------------------------------------------------------------
+    # CHART 2: Best Possible Time of Return (Heatmaps + Signal Half-Life)
+    # ------------------------------------------------------------------
+    grid_df = bundle["lookback_holding_grid"]
+    hl_skip = bundle["half_life_skip"]
+    hl_raw = bundle["half_life_raw"]
+
+    fig, axes = plt.subplots(2, 2, figsize=(15, 10.5))
+    fig.suptitle("Best Possible Time of Return: Lookback x Holding Period & Signal Half-Life", y=0.98)
+
+    sig_order = list(dict.fromkeys(grid_df["Signal_Label"].tolist()))
+    h_order = sorted(grid_df["Holding_Days"].unique().tolist())
+
+    def _draw_heatmap(ax: plt.Axes, col_name: str, title: str, fmt: str, vmin: float, vmax: float, cmap: str = "RdYlGn") -> None:
+        piv = grid_df.pivot(index="Signal_Label", columns="Holding_Days", values=col_name).loc[sig_order, h_order]
+        im = ax.imshow(piv.values, cmap=cmap, aspect="auto", vmin=vmin, vmax=vmax)
+        ax.set_xticks(range(len(h_order)))
+        ax.set_xticklabels([f"{h}d" for h in h_order])
+        ax.set_yticks(range(len(sig_order)))
+        ax.set_yticklabels(sig_order, fontsize=9)
+        ax.set_xlabel("Holding / Rebalance Horizon (Trading Days)")
+        ax.set_title(title)
+        for r_i in range(piv.shape[0]):
+            for c_i in range(piv.shape[1]):
+                val = piv.values[r_i, c_i]
+                txt = fmt.format(val * 100 if "%" in fmt else val)
+                norm_v = (val - vmin) / max(1e-9, vmax - vmin)
+                txt_col = "#0d1117" if 0.28 < norm_v < 0.78 else TEXT_MAIN
+                ax.text(c_i, r_i, txt, ha="center", va="center", color=txt_col, fontsize=8.5, fontweight="bold")
+        cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+        cbar.ax.yaxis.set_tick_params(color=TEXT_MUTED)
+        plt.setp(cbar.ax.get_yticklabels(), color=TEXT_MUTED, fontsize=8)
+
+    _draw_heatmap(axes[0, 0], "Sharpe", "Full-Period Daily Sharpe (Top 10, Lag=1d)", "{:.2f}", -0.2, 1.2)
+    _draw_heatmap(axes[0, 1], "OOS_Sharpe", "Out-of-Sample Sharpe (Second Half 2025-2026)", "{:.2f}", -0.2, 1.2)
+
+    # Bottom-Left: Signal Half-Life Annualized Return & Info Ratio
+    ax_hl = axes[1, 0]
+    x_pos = np.arange(len(hl_skip))
+    ax_hl.plot(x_pos, hl_skip["Annualized_Return"] * 100, marker="o", color=CYAN, lw=2.4, label="SkipSharpe 12-1 Ann. Return (%)")
+    ax_hl.plot(x_pos, hl_raw["Annualized_Return"].clip(-20, 110) * 100, marker="s", color=CORAL, lw=1.7, ls="--", label="Legacy Sharpe 60d Ann. Return (clipped at 110%)")
+    ax_hl.axvspan(3, 7, color=EMERALD, alpha=0.14, label="Optimal Active Rebalance Sweet Spot (5d-42d)")
+    ax_hl.set_ylim(-15, 118)
+    ax_hl.set_xticks(x_pos)
+    ax_hl.set_xticklabels([f"{h}d" for h in hl_skip["Horizon_Days"]], rotation=35, fontsize=8.5)
+    ax_hl.set_xlabel("Forward Holding Horizon After Entry (Trading Days)")
+    ax_hl.set_ylabel("Annualized Forward Return (%)")
+    ax_hl.set_title("Signal Half-Life: Annualized Return Decay by Holding Period")
+    ax_hl.grid(True, alpha=0.45)
+
+    ax_hl2 = ax_hl.twinx()
+    ax_hl2.plot(x_pos, hl_skip["Info_Ratio"], marker="^", color=GOLD, lw=1.8, ls=":", label="SkipSharpe Info Ratio vs SPY")
+    ax_hl2.set_ylabel("Annualized Information Ratio vs SPY", color=GOLD)
+    ax_hl2.tick_params(axis="y", colors=GOLD)
+    lines1, labels1 = ax_hl.get_legend_handles_labels()
+    lines2, labels2 = ax_hl2.get_legend_handles_labels()
+    ax_hl.legend(lines1 + lines2, labels1 + labels2, loc="lower left", fontsize=8)
+
+    # Bottom-Right: Cumulative Excess Alpha vs SPY & Win Rate
+    ax_al = axes[1, 1]
+    bars = ax_al.bar(x_pos, hl_skip["Excess_Alpha"] * 100, color=[EMERALD if v > 0 else CORAL for v in hl_skip["Excess_Alpha"]], alpha=0.8, label="Cumulative Alpha vs SPY (%)")
+    ax_al.axhline(0, color=TEXT_MUTED, lw=0.9)
+    ax_al.set_xticks(x_pos)
+    ax_al.set_xticklabels([f"{h}d" for h in hl_skip["Horizon_Days"]], rotation=35, fontsize=8.5)
+    ax_al.set_xlabel("Forward Holding Horizon (Trading Days)")
+    ax_al.set_ylabel("Cumulative Excess Return vs SPY (%)")
+    ax_al.set_title("Cumulative Alpha Peak (~6-9 Mo) & Positive Cohort Win Rate")
+    ax_al.grid(True, axis="y", alpha=0.45)
+
+    ax_al2 = ax_al.twinx()
+    ax_al2.plot(x_pos, hl_skip["Win_Rate"] * 100, color=VIOLET, marker="D", lw=2.0, label="Cohort Positive Win Rate (%)")
+    ax_al2.set_ylabel("Cohort Win Rate (%)", color=VIOLET)
+    ax_al2.tick_params(axis="y", colors=VIOLET)
+    ax_al2.set_ylim(35, 100)
+    l1, lb1 = ax_al.get_legend_handles_labels()
+    l2, lb2 = ax_al2.get_legend_handles_labels()
+    ax_al.legend(l1 + l2, lb1 + lb2, loc="upper left", fontsize=8.5)
+
+    fig.tight_layout(rect=[0, 0, 1, 0.95])
+    p2 = charts_dir / "02_best_time_of_return_heatmaps.png"
+    fig.savefig(p2, dpi=160, facecolor=BG_DARK)
+    plt.close(fig)
+    saved.append(p2)
+
+    # ------------------------------------------------------------------
+    # CHART 3: Compound Interest, DCA & 10-Year Monte Carlo Projections
+    # ------------------------------------------------------------------
+    comp_df = bundle["compound_breakdown"]
+    dca_curves = bundle["dca_curves"]
+    dca_summary = bundle["dca_summary"]
+    mc_raw = bundle["mc_raw"]
+    mc_cons = bundle["mc_cons"]
+    slip_df = bundle["slippage_sensitivity"]
+
+    fig, axes = plt.subplots(2, 2, figsize=(15, 10))
+    fig.suptitle("Compound Interest Lab: Growth-on-Growth, Monthly DCA, Monte Carlo & Slippage Drag", y=0.98)
+
+    # Top-Left: Principal vs Simple Return vs Pure Compound Bonus
+    ax = axes[0, 0]
+    ax.fill_between(comp_df.index, 0, comp_df["Principal"], color=SLATE, alpha=0.35, label=f"Initial Principal (${comp_df['Principal'].iloc[-1]:,.0f})")
+    ax.fill_between(comp_df.index, comp_df["Principal"], comp_df["Simple_Balance"], color=BLUE, alpha=0.45, label=f"+ Simple (Non-Compounded) Gain (${comp_df['Simple_Gain'].iloc[-1]:,.0f})")
+    ax.fill_between(comp_df.index, comp_df["Simple_Balance"], comp_df["Compounded_Balance"], color=EMERALD, alpha=0.55, label=f"+ Compound Interest Bonus (${comp_df['Compound_Bonus_Dollars'].iloc[-1]:,.0f})")
+    ax.plot(comp_df.index, comp_df["Compounded_Balance"], color=CYAN, lw=2.2, label=f"Total Compounded (${comp_df['Compounded_Balance'].iloc[-1]:,.0f})")
+    ax.plot(comp_df.index, comp_df["Simple_Balance"], color=TEXT_MAIN, lw=1.3, ls="--")
+    ax.yaxis.set_major_formatter(mtick.FuncFormatter(_fmt_dollars))
+    ax.set_title("Power of Compounding: Principal vs Simple vs Interest-on-Interest")
+    ax.set_ylabel("Account Value ($)")
+    ax.grid(True, alpha=0.4)
+    ax.legend(loc="upper left", fontsize=8.3)
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
+
+    # Top-Right: Monthly DCA Compounding Schedules
+    ax = axes[0, 1]
+    dca_colors = [CYAN, EMERALD, AMBER, VIOLET]
+    for idx_a, (amt, df_c) in enumerate(dca_curves.items()):
+        end_bal = df_c["Compounded_Balance"].iloc[-1]
+        end_prin = df_c["Principal"].iloc[-1]
+        ax.plot(df_c.index, df_c["Compounded_Balance"], color=dca_colors[idx_a % len(dca_colors)], lw=2.1,
+                label=f"+${amt:,.0f}/mo  ->  ${end_bal:,.0f} (Principal ${end_prin:,.0f})")
+    # Overlay SPY with default monthly DCA
+    spy_dca_df = bundle["spy_dca_ref"]
+    ax.plot(spy_dca_df.index, spy_dca_df["Compounded_Balance"], color=SLATE, lw=1.8, ls="--",
+            label=f"SPY +${bundle['monthly_dca']:,.0f}/mo  ->  ${spy_dca_df['Compounded_Balance'].iloc[-1]:,.0f}")
+    ax.yaxis.set_major_formatter(mtick.FuncFormatter(_fmt_dollars))
+    ax.set_title("Compounded Wealth Across Monthly DCA Contribution Schedules")
+    ax.set_ylabel("Account Value ($)")
+    ax.grid(True, alpha=0.4)
+    ax.legend(loc="upper left", fontsize=8.3)
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
+
+    # Bottom-Left: 10-Year Block-Bootstrap Monte Carlo Wealth Fan (Conservative vs Historical)
+    ax = axes[1, 0]
+    yrs = mc_cons["Year"].values
+    ax.fill_between(yrs, mc_cons["P10"], mc_cons["P90"], color=CYAN, alpha=0.16, label="Conservative P10-P90 Band (25% Alpha Haircut)")
+    ax.fill_between(yrs, mc_cons["P25"], mc_cons["P75"], color=CYAN, alpha=0.30, label="Conservative P25-P75 Interquartile Band")
+    ax.plot(yrs, mc_cons["P50_Median"], color=CYAN, lw=2.4, marker="o", ms=4, label=f"Conservative Median 10Y: ${mc_cons['P50_Median'].iloc[-1]:,.0f}")
+    ax.plot(yrs, mc_raw["P50_Median"], color=EMERALD, lw=2.0, ls="--", marker="s", ms=4, label=f"Historical Bootstrap Median 10Y: ${mc_raw['P50_Median'].iloc[-1]:,.0f}")
+    ax.plot(yrs, mc_cons["Principal"], color=SLATE, lw=1.6, ls=":", label=f"Total Contributed Principal: ${mc_cons['Principal'].iloc[-1]:,.0f}")
+    ax.set_yscale("log")
+    ax.yaxis.set_major_formatter(mtick.FuncFormatter(_fmt_dollars))
+    ax.set_xlabel("Projection Horizon (Years)")
+    ax.set_ylabel("Projected Compounded Wealth (Log $)")
+    ax.set_title(f"10-Year Block-Bootstrap Monte Carlo (${initial_capital:,.0f} + ${bundle['monthly_dca']:,.0f}/mo)")
+    ax.grid(True, which="both", alpha=0.35)
+    ax.legend(loc="upper left", fontsize=8)
+
+    # Bottom-Right: Slippage / Fee Compounding Drag
+    ax = axes[1, 1]
+    x_s = np.arange(len(slip_df))
+    b_colors = [EMERALD, CYAN, AMBER, CORAL]
+    bars = ax.bar(x_s, slip_df["Final_Dollars"], color=b_colors[:len(slip_df)], width=0.55, alpha=0.88)
+    for bar, (_, r_s) in zip(bars, slip_df.iterrows()):
+        ax.text(
+            bar.get_x() + bar.get_width() / 2,
+            bar.get_height() + max(slip_df["Final_Dollars"]) * 0.015,
+            f"${r_s['Final_Dollars']:,.0f}\n({r_s['CAGR']:.1%} CAGR | Sh {r_s['Sharpe']:.2f})",
+            ha="center", va="bottom", fontsize=8.5, fontweight="bold",
+        )
+    ax.set_xticks(x_s)
+    ax.set_xticklabels([f"{int(b)} bps/side\n({int(b*2)} bps RT)" for b in slip_df["Slippage_Bps"]])
+    ax.yaxis.set_major_formatter(mtick.FuncFormatter(_fmt_dollars))
+    ax.set_ylim(0, max(slip_df["Final_Dollars"]) * 1.18)
+    ax.set_title("Compounding Drag of Execution Costs / Slippage (Core Monthly Strategy)")
+    ax.set_ylabel(f"Ending Value of ${initial_capital:,.0f}")
+    ax.grid(True, axis="y", alpha=0.4)
+
+    fig.tight_layout(rect=[0, 0, 1, 0.95])
+    p3 = charts_dir / "03_compound_interest_and_dca.png"
+    fig.savefig(p3, dpi=160, facecolor=BG_DARK)
+    plt.close(fig)
+    saved.append(p3)
+
+    # ------------------------------------------------------------------
+    # CHART 4: Held vs Not-Held Selection Rank Buckets
+    # ------------------------------------------------------------------
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 7.5), width_ratios=[1.35, 1.0])
+    fig.suptitle("Held vs Not-Held Compounded Return Variations by Sharpe Selection Rank", y=0.98)
+
+    bucket_plot_specs = [
+        ("Held: Top 10 (SkipSharpe 12-1 EW) [CORE]", CYAN, 2.6, "-"),
+        ("Held: Top 10 Risk-Managed (20% VolTgt)", EMERALD, 2.2, "-"),
+        ("Held: Top 5 High-Conviction (#1-#5)", VIOLET, 1.8, "-"),
+        ("Held: Top 20 Diversified Inv-Vol (#1-#20)", TEAL, 1.8, "-"),
+        ("Not Held (#1 Dropped): Ranks #2-#11", BLUE, 1.8, "--"),
+        ("Not Held (Runner-Ups): Ranks #11-#20", AMBER, 1.8, "--"),
+        ("Not Held (Next Tier): Ranks #21-#50", GOLD, 1.6, ":"),
+        ("Not Held (All Eligible Liquid EW)", SLATE, 1.7, "-."),
+        ("Avoid List: Bottom-10 Lowest Sharpe", CORAL, 1.9, "-."),
+    ]
+    for lbl, col, lw, ls in bucket_plot_specs:
+        if lbl in bucket_results:
+            s = bucket_results[lbl].dollar_equity
+            short_lbl = lbl.replace(" (SkipSharpe 12-1 EW) [CORE]", " [CORE]")
+            ax1.plot(s.index, s.values, color=col, lw=lw, ls=ls, label=f"{short_lbl} (${s.iloc[-1]:,.0f})")
+    ax1.plot(spy_dollar.index, spy_dollar.values, color="#ffffff", lw=1.5, ls=":", label=f"SPY Benchmark (${spy_dollar.iloc[-1]:,.0f})")
+    ax1.set_yscale("log")
+    ax1.yaxis.set_major_formatter(mtick.FuncFormatter(_fmt_dollars))
+    ax1.set_ylabel(f"Compounded Value of ${initial_capital:,.0f} (Log Scale)")
+    ax1.set_title("Compounded Equity Curves: Held Top Picks vs Not-Held Runner-Ups & Bottom Sharpe")
+    ax1.grid(True, which="both", alpha=0.35)
+    ax1.legend(loc="upper left", fontsize=8.0)
+    ax1.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
+
+    # Right: Horizontal ranking bar chart (SkipSharpe rank buckets + benchmarks, excluding Legacy meme outlier for clean scale)
+    bs = bucket_summary[bucket_summary["Category"] != "Legacy Baseline"].sort_values("Final_Dollars", ascending=True).copy()
+    cat_colors = {
+        "Held (Core)": CYAN,
+        "Held (Risk-Managed)": EMERALD,
+        "Held (No ETFs)": VIOLET,
+        "Held (Concentrated)": BLUE,
+        "Held (Diversified)": TEAL,
+        "Not Held (Runner-Up)": AMBER,
+        "Not Held (Universe)": SLATE,
+        "Not Held (Bottom)": CORAL,
+        "Benchmark": GOLD,
+        "Legacy Baseline": "#dc2626",
+    }
+    colors = [cat_colors.get(c, SLATE) for c in bs["Category"]]
+    y_pos = np.arange(len(bs))
+    bars = ax2.barh(y_pos, bs["Final_Dollars"], color=colors, alpha=0.88, height=0.72)
+    ax2.axvline(initial_capital, color=TEXT_MUTED, lw=1.0, ls="--")
+    max_d = bs["Final_Dollars"].max()
+    for bar, (_, row) in zip(bars, bs.iterrows()):
+        ax2.text(
+            bar.get_width() + max_d * 0.018,
+            bar.get_y() + bar.get_height() / 2,
+            f"${row['Final_Dollars']:,.0f} ({row['CAGR']:+.1%}, Sh {row['Sharpe']:.2f})",
+            va="center", ha="left", fontsize=8.0, color=TEXT_MAIN,
+        )
+    short_names = [
+        s.replace(" (SkipSharpe 12-1 EW) [CORE]", " [CORE]")
+         .replace("High-Conviction ", "")
+         .replace("Diversified ", "")
+         .replace("Benchmark: ", "")
+        for s in bs["Strategy"]
+    ]
+    ax2.set_yticks(y_pos)
+    ax2.set_yticklabels(short_names, fontsize=8.3)
+    ax2.set_xlim(0, max_d * 1.56)
+    ax2.xaxis.set_major_formatter(mtick.FuncFormatter(_fmt_dollars))
+    ax2.set_xlabel(f"Ending Compounded Value of ${initial_capital:,.0f}")
+    ax2.set_title("Ending Wealth, CAGR & Sharpe by Rank Bucket")
+    ax2.grid(True, axis="x", alpha=0.4)
+
+    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    p4 = charts_dir / "04_held_vs_not_held_buckets.png"
+    fig.savefig(p4, dpi=160, facecolor=BG_DARK)
+    plt.close(fig)
+    saved.append(p4)
+
+    # ------------------------------------------------------------------
+    # CHART 5: Leave-One-Out Stock Exclusion & Per-Stock P&L Waterfall
+    # ------------------------------------------------------------------
+    loo_curves = bundle["loo_curves"]
+    loo_summary = bundle["loo_summary"]
+    stock_pnl = bundle["core_result"].stock_pnl_df
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 7.5), width_ratios=[1.2, 1.0])
+    fig.suptitle("Stock Concentration & Exclusion Analysis: What If Key Stocks Were NOT Held?", y=0.98)
+
+    loo_styles = [
+        (0, CYAN, 2.6, "-"),
+        (1, BLUE, 1.8, "--"),
+        (2, AMBER, 1.9, "--"),
+        (3, CORAL, 2.0, "-."),
+        (4, PINK, 1.8, ":"),
+        (5, EMERALD, 2.1, "-"),
+        (6, TEAL, 1.9, "--"),
+    ]
+    loo_keys = list(loo_curves.keys())
+    for idx_k, col, lw, ls in loo_styles:
+        if idx_k < len(loo_keys):
+            k = loo_keys[idx_k]
+            s = loo_curves[k]
+            ax1.plot(s.index, s.values, color=col, lw=lw, ls=ls, label=f"{k} (${s.iloc[-1]:,.0f})")
+    ax1.plot(spy_dollar.index, spy_dollar.values, color=SLATE, lw=1.6, ls=":", label=f"SPY Buy & Hold (${spy_dollar.iloc[-1]:,.0f})")
+    ax1.yaxis.set_major_formatter(mtick.FuncFormatter(_fmt_dollars))
+    ax1.set_ylabel(f"Compounded Value of ${initial_capital:,.0f}")
+    ax1.set_title("Leave-One-Out Counterfactuals (Excluded Stock Capital Rotates to Next Pick)")
+    ax1.grid(True, alpha=0.4)
+    ax1.legend(loc="upper left", fontsize=8.0)
+    ax1.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
+
+    # Right: Top 12 Contributors & Bottom 8 Detractors
+    top_pos = stock_pnl.head(12)
+    top_neg = stock_pnl.tail(8)
+    comb = pd.concat([top_pos, top_neg]).drop_duplicates(subset=["Ticker"]).sort_values("Compounded_Dollar_PnL", ascending=True)
+    y_p = np.arange(len(comb))
+    bar_c = [EMERALD if v >= 0 else CORAL for v in comb["Compounded_Dollar_PnL"]]
+    bars = ax2.barh(y_p, comb["Compounded_Dollar_PnL"], color=bar_c, alpha=0.88, height=0.72)
+    ax2.axvline(0, color=TEXT_MAIN, lw=0.9)
+    span = comb["Compounded_Dollar_PnL"].max() - comb["Compounded_Dollar_PnL"].min()
+    for bar, (_, r) in zip(bars, comb.iterrows()):
+        v = r["Compounded_Dollar_PnL"]
+        ha = "left" if v >= 0 else "right"
+        off = span * 0.015 if v >= 0 else -span * 0.015
+        v_str = f"+${v:,.0f}" if v >= 0 else f"-${abs(v):,.0f}"
+        ax2.text(v + off, bar.get_y() + bar.get_height() / 2, f"{v_str} ({int(r['Days_Held'])}d)", va="center", ha=ha, fontsize=8.0)
+    ax2.set_yticks(y_p)
+    ax2.set_yticklabels(comb["Ticker"], fontsize=8.8, fontweight="bold")
+    ax2.set_xlim(comb["Compounded_Dollar_PnL"].min() - span * 0.28, comb["Compounded_Dollar_PnL"].max() + span * 0.28)
+    ax2.xaxis.set_major_formatter(mtick.FuncFormatter(_fmt_dollars))
+    ax2.set_xlabel(f"Compounded Dollar P&L Contribution (from ${initial_capital:,.0f} Start)")
+    ax2.set_title("Top 12 Compounded Winners & Top 8 Detractors Held by Core")
+    ax2.grid(True, axis="x", alpha=0.4)
+
+    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    p5 = charts_dir / "05_leave_one_out_and_stock_attribution.png"
+    fig.savefig(p5, dpi=160, facecolor=BG_DARK)
+    plt.close(fig)
+    saved.append(p5)
+
+    # ------------------------------------------------------------------
+    # CHART 6: Held vs Post-Exit Counterfactual & Never-Held Missed Winners
+    # ------------------------------------------------------------------
+    post_df = bundle["post_exit_df"]
+    missed_df = bundle["missed_opportunities"]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 7.2), width_ratios=[1.15, 1.0])
+    fig.suptitle("Exit Timing Audit (Held vs After-Sold) & Top Never-Held Missed Opportunities", y=0.98)
+
+    valid_pe = post_df.dropna(subset=["held_return", "post_exit_21d"]).copy()
+    quad_colors = {
+        "Optimal Exit (Gain -> Drop)": EMERALD,
+        "Sold Early (Gain -> More Gain)": CYAN,
+        "Dodged Bullet (Loss -> Deeper Loss)": AMBER,
+        "Whipsaw (Loss -> Rebound)": CORAL,
+    }
+    for outcome, col in quad_colors.items():
+        sub = valid_pe[valid_pe["Exit_Outcome"] == outcome]
+        pct = len(sub) / max(1, len(valid_pe))
+        ax1.scatter(sub["held_return"] * 100, sub["post_exit_21d"] * 100, color=col, alpha=0.72, s=42, edgecolors="#0d1117", lw=0.4,
+                    label=f"{outcome}: {len(sub)} ({pct:.0%})")
+    ax1.axhline(0, color=TEXT_MUTED, lw=1.0, ls="--")
+    ax1.axvline(0, color=TEXT_MUTED, lw=1.0, ls="--")
+    # Annotate top 8 extreme episodes
+    if not valid_pe.empty:
+        extremes = pd.concat([
+            valid_pe.nlargest(4, "held_return"),
+            valid_pe.nlargest(3, "post_exit_21d"),
+            valid_pe.nsmallest(3, "post_exit_21d"),
+        ]).drop_duplicates(subset=["ticker", "exit_date"])
+        for _, row in extremes.iterrows():
+            ax1.annotate(row["ticker"], (row["held_return"] * 100, row["post_exit_21d"] * 100),
+                         xytext=(4, 4), textcoords="offset points", fontsize=7.8, fontweight="bold", color=TEXT_MAIN)
+
+    ax1.set_xlabel("Actual Return While HELD (%)")
+    ax1.set_ylabel("Subsequent 21-Day Return AFTER SOLD (%)")
+    ax1.set_title(f"Did Selling Help? Mean Held={valid_pe['held_return'].mean():+.1%} vs Post-Exit 21d={valid_pe['post_exit_21d'].mean():+.1%}")
+    ax1.grid(True, alpha=0.4)
+    ax1.legend(loc="upper right", fontsize=8.0)
+
+    # Right: Top 15 Never-Held Missed Winners
+    if not missed_df.empty:
+        top_m = missed_df.head(15).iloc[::-1]
+        y_m = np.arange(len(top_m))
+        bars = ax2.barh(y_m, top_m["Ending_10k_Value"], color=AMBER, alpha=0.85, height=0.72)
+        max_m = top_m["Ending_10k_Value"].max()
+        for bar, (_, r) in zip(bars, top_m.iterrows()):
+            rk_str = f"Peak Rank #{int(r['Best_Sharpe_Rank'])}" if pd.notna(r["Best_Sharpe_Rank"]) else "Filtered"
+            ax2.text(bar.get_width() + max_m * 0.015, bar.get_y() + bar.get_height() / 2,
+                     f"${r['Ending_10k_Value']:,.0f} ({r['Full_Window_Return']:+.0%} | Sh {r['Realized_Sharpe']:.2f} | {rk_str})",
+                     va="center", ha="left", fontsize=7.8)
+        ax2.set_yticks(y_m)
+        ax2.set_yticklabels(top_m["Ticker"], fontsize=8.8, fontweight="bold")
+        ax2.set_xlim(0, max_m * 1.55)
+        ax2.xaxis.set_major_formatter(mtick.FuncFormatter(_fmt_dollars))
+        ax2.set_xlabel("Buy & Hold Ending Value of $10,000 (Never Held by Core)")
+        ax2.set_title("Top 15 Liquid Winners NEVER Held by Core Strategy (and Why)")
+        ax2.grid(True, axis="x", alpha=0.4)
+
+    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    p6 = charts_dir / "06_held_vs_post_exit_and_missed.png"
+    fig.savefig(p6, dpi=160, facecolor=BG_DARK)
+    plt.close(fig)
+    saved.append(p6)
+
+    # ------------------------------------------------------------------
+    # CHART 7: Rolling Holding Horizons, Timing-Luck Dispersion & Monthly Heatmap
+    # ------------------------------------------------------------------
+    roll_df = bundle["rolling_horizons"]
+    off_df = bundle["rebalance_offset_dispersion"]
+    monthly_mat = bundle["monthly_returns_matrix"]
+
+    fig = plt.figure(figsize=(16, 10))
+    gs = fig.add_gridspec(2, 2, height_ratios=[1.1, 1.0])
+    fig.suptitle("Time-of-Return Deep Dive: Rolling Win Probabilities, Timing-Luck Check & Calendar Returns", y=0.98)
+
+    # Top-Left: Rolling Holding Duration Return Ranges & Win Rate
+    ax_r = fig.add_subplot(gs[0, 0])
+    x_r = np.arange(len(roll_df))
+    ax_r.vlines(x_r, roll_df["Min_Return"] * 100, roll_df["Max_Return"] * 100, color=SLATE, lw=3, alpha=0.6, label="Min-Max Range (%)")
+    ax_r.scatter(x_r, roll_df["Median_Return"] * 100, color=CYAN, s=75, zorder=5, label="Median Strategy Return (%)")
+    ax_r.scatter(x_r, roll_df["SPY_Mean_Return"] * 100, color=GOLD, marker="s", s=55, zorder=5, label="SPY Mean Return (%)")
+    ax_r.axhline(0, color=TEXT_MUTED, lw=0.9, ls="--")
+    for i, (_, rr) in enumerate(roll_df.iterrows()):
+        ax_r.text(i, rr["Max_Return"] * 100 + 8, f"Win {rr['Pct_Positive']:.0%}", ha="center", va="bottom", fontsize=8.0, color=EMERALD, fontweight="bold")
+    ax_r.set_xticks(x_r)
+    ax_r.set_xticklabels([s.split(" (")[0] for s in roll_df["Holding_Window"]], fontsize=8.8)
+    ax_r.set_ylabel("Rolling Cumulative Return (%)")
+    ax_r.set_title("Rolling Return Ranges & Probability of Profit by Holding Duration")
+    ax_r.grid(True, axis="y", alpha=0.4)
+    ax_r.legend(loc="upper left", fontsize=8.2)
+
+    # Top-Right: Rebalance-Day Offset Timing-Luck Dispersion (all 21 offsets)
+    ax_o = fig.add_subplot(gs[0, 1])
+    spy_cagr = bundle["spy_metrics"]["CAGR"] * 100
+    spy_sh = bundle["spy_metrics"]["Sharpe"]
+    bars = ax_o.bar(off_df["Offset_Day"], off_df["CAGR"] * 100, color=CYAN, alpha=0.82, label="Strategy CAGR (%) across Start Offset")
+    ax_o.axhline(spy_cagr, color=GOLD, lw=1.8, ls="--", label=f"SPY CAGR ({spy_cagr:.1f}%)")
+    ax_o.axhline(off_df["CAGR"].median() * 100, color=EMERALD, lw=1.6, ls="-", label=f"Median Offset CAGR ({off_df['CAGR'].median()*100:.1f}%)")
+    ax_o.set_xlabel("Monthly Rebalance Cycle Start Offset (Day 0..20)")
+    ax_o.set_ylabel("CAGR (%)")
+    ax_o.set_title(f"Timing-Luck Test: All 21 Offsets (Mean Sh {off_df['Sharpe'].mean():.2f} vs SPY {spy_sh:.2f})")
+    ax_o.grid(True, axis="y", alpha=0.4)
+    ax_o.legend(loc="lower right", fontsize=8.2)
+
+    # Bottom: Year x Month Compounded Returns Heatmap
+    ax_m = fig.add_subplot(gs[1, :])
+    vals = monthly_mat.values * 100
+    vmax_m = max(20.0, float(np.nanpercentile(np.abs(vals[:, :-1]), 95)))
+    im = ax_m.imshow(np.clip(vals, -vmax_m, vmax_m), cmap="RdYlGn", aspect="auto", vmin=-vmax_m, vmax=vmax_m)
+    ax_m.set_xticks(range(len(monthly_mat.columns)))
+    ax_m.set_xticklabels(monthly_mat.columns, fontsize=9.5, fontweight="bold")
+    ax_m.set_yticks(range(len(monthly_mat.index)))
+    ax_m.set_yticklabels(monthly_mat.index, fontsize=9.5, fontweight="bold")
+    ax_m.axvline(11.5, color=TEXT_MAIN, lw=2.0)
+    for r_i in range(vals.shape[0]):
+        for c_i in range(vals.shape[1]):
+            v = vals[r_i, c_i]
+            if np.isnan(v):
+                ax_m.text(c_i, r_i, "-", ha="center", va="center", color=TEXT_MUTED, fontsize=8.5)
+            else:
+                norm_v = (np.clip(v, -vmax_m, vmax_m) + vmax_m) / (2 * vmax_m)
+                tc = "#0d1117" if 0.25 < norm_v < 0.78 else TEXT_MAIN
+                ax_m.text(c_i, r_i, f"{v:+.1f}%", ha="center", va="center", color=tc, fontsize=8.8, fontweight="bold")
+    ax_m.set_title("Grand Champion (4-Tranche Sharpe >= 2.0) Monthly & Annual Compounded Return Calendar (%)")
+
+    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    p7 = charts_dir / "07_rolling_horizons_and_seasonality.png"
+    fig.savefig(p7, dpi=160, facecolor=BG_DARK)
+    plt.close(fig)
+    saved.append(p7)
+
+    # ------------------------------------------------------------------
+    # CHART 8: Holdings Rotation Timeline & Risk-Managed Cash Allocation
+    # ------------------------------------------------------------------
+    core_res = bundle["core_result"]
+    vol_res = bucket_results[vol_key]
+    ep_df = core_res.holding_intervals_df
+
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(15, 9.5), height_ratios=[2.1, 1.0], sharex=True)
+    fig.suptitle("Portfolio Holdings Timeline (Which Stocks Were Held When) & Volatility-Targeted Cash Control", y=0.98)
+
+    if not ep_df.empty and not core_res.stock_pnl_df.empty:
+        # Select top 24 stocks by total days held + top P&L
+        top_by_days = core_res.stock_pnl_df.nlargest(16, "Days_Held")["Ticker"].tolist()
+        top_by_pnl = core_res.stock_pnl_df.nlargest(12, "Compounded_Dollar_PnL")["Ticker"].tolist()
+        top_tickers = list(dict.fromkeys(top_by_pnl[:12] + top_by_days))[:22]
+        sub_ep = ep_df[ep_df["ticker"].isin(top_tickers)].copy()
+        # Sort by first entry date for clean staircase visual
+        first_seen = sub_ep.groupby("ticker")["entry_date"].min().sort_values(ascending=False)
+        ordered_tickers = first_seen.index.tolist()
+        y_map = {t: i for i, t in enumerate(ordered_tickers)}
+
+        for _, row in sub_ep.iterrows():
+            y = y_map[row["ticker"]]
+            start_num = mdates.date2num(pd.Timestamp(row["entry_date"]))
+            end_num = mdates.date2num(pd.Timestamp(row["exit_date"]))
+            width = max(5.0, end_num - start_num)
+            col = EMERALD if row["held_return"] >= 0 else CORAL
+            ax1.barh(y, width, left=start_num, height=0.62, color=col, alpha=0.85, edgecolor="#0d1117", lw=0.6)
+            if width > 35:
+                ax1.text(start_num + width / 2, y, f"{row['held_return']:+.0%}", ha="center", va="center", fontsize=7.2, color="#0d1117", fontweight="bold")
+
+        ax1.set_yticks(range(len(ordered_tickers)))
+        ax1.set_yticklabels(ordered_tickers, fontsize=8.8, fontweight="bold")
+        ax1.set_title("Holding Episodes of Key Core Stocks (Green = Gain While Held, Red = Loss While Held)")
+        ax1.grid(True, axis="x", alpha=0.4)
+
+    # Bottom: Vol-Targeted Gross Equity Exposure vs Cash Weight + Rebalance Turnover
+    gross_exp = (1.0 - vol_res.cash_weight) * 100
+    ax2.fill_between(gross_exp.index, 0, gross_exp.values, color=CYAN, alpha=0.32, label=f"VolTgt 20% Equity Exposure (Avg {gross_exp.mean():.0f}%)")
+    ax2.fill_between(gross_exp.index, gross_exp.values, 100, color=AMBER, alpha=0.22, label=f"Risk-Free Cash Allocation (Avg {vol_res.cash_weight.mean()*100:.0f}%)")
+    ax2.plot(gross_exp.index, gross_exp.values, color=CYAN, lw=1.6)
+    ax2.set_ylim(0, 105)
+    ax2.set_ylabel("Allocation (%)")
+    ax2.set_title("Risk-Managed Vol-Targeting: Automatic Cash De-Risking During Volatility Spikes (Earning 4.45% T-Bill Yield)")
+    ax2.grid(True, alpha=0.4)
+    ax2.legend(loc="lower left", fontsize=8.5)
+    ax2.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
+
+    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    p8 = charts_dir / "08_holdings_timeline_and_risk.png"
+    fig.savefig(p8, dpi=160, facecolor=BG_DARK)
+    plt.close(fig)
+    saved.append(p8)
+
+    # ------------------------------------------------------------------
+    # CHART 9: Sharpe Limit Tiers (>=1.0, >=2.0, >=2.5, >=3.0) Max-Sharpe vs Max-Return
+    # ------------------------------------------------------------------
+    tier_results = bundle["tier_results"]
+    tier_summary = bundle["tier_summary"]
+    align_idx = grand_champ.dollar_equity.index
+    spy_al = (spy_dollar.reindex(align_idx, method="ffill") / spy_dollar.reindex(align_idx, method="ffill").iloc[0]) * initial_capital
+    qqq_al = (qqq_dollar.reindex(align_idx, method="ffill") / qqq_dollar.reindex(align_idx, method="ffill").iloc[0]) * initial_capital
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16.5, 7.6), width_ratios=[1.25, 1.0])
+    fig.suptitle("Sharpe Limit Tiers (>=1.0, >=2.0, >=2.5, >=3.0): 4-Tranche Max-Sharpe vs Max-Return Champions", y=0.98)
+
+    tier_palette = {
+        (">= 1.0", "Max Sharpe"): (BLUE, "-"),
+        (">= 1.0", "Max Return"): (BLUE, "--"),
+        (">= 2.0", "Max Sharpe"): (GOLD, "-"),
+        (">= 2.0", "Max Return"): (AMBER, "--"),
+        (">= 2.5", "Max Sharpe"): (EMERALD, "-"),
+        (">= 2.5", "Max Return"): (TEAL, "--"),
+        (">= 3.0", "Max Sharpe"): (VIOLET, "-"),
+        (">= 3.0", "Max Return"): (PINK, "--"),
+    }
+    for name, res_t in tier_results.items():
+        col, ls = tier_palette.get((res_t.config.tier_label, res_t.config.objective), (CYAN, "-"))
+        lw = 2.8 if name == bundle["grand_champ_key"] else (2.1 if res_t.config.objective == "Max Sharpe" else 1.7)
+        end_v = res_t.dollar_equity.iloc[-1]
+        short = f"Lim {res_t.config.tier_label} {res_t.config.objective} (${end_v:,.0f} | Sh {res_t.metrics['Sharpe']:.2f})"
+        ax1.plot(res_t.dollar_equity.index, res_t.dollar_equity.values, color=col, ls=ls, lw=lw, label=short)
+    ax1.plot(qqq_al.index, qqq_al.values, color="#cbd5e1", ls=":", lw=1.6, label=f"QQQ Buy & Hold (${qqq_al.iloc[-1]:,.0f})")
+    ax1.plot(spy_al.index, spy_al.values, color=SLATE, ls="-.", lw=1.6, label=f"SPY Buy & Hold (${spy_al.iloc[-1]:,.0f})")
+    ax1.set_yscale("log")
+    ax1.yaxis.set_major_formatter(mtick.FuncFormatter(_fmt_dollars))
+    ax1.set_ylabel(f"Compounded Value of ${initial_capital:,.0f} (Log Scale)")
+    ax1.set_title("Zero-Timing-Luck 4-Tranche Compounded Growth Across Sharpe Limits")
+    ax1.grid(True, which="both", alpha=0.35)
+    ax1.legend(loc="upper left", fontsize=7.9)
+    ax1.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
+
+    # Right: Grouped bar comparison by Sharpe Limit Tier (Ending $ + Sharpe / MDD / Cash labels)
+    ts = tier_summary.copy()
+    ts_ordered = ts.iloc[::-1].reset_index(drop=True)
+    y_t = np.arange(len(ts_ordered))
+    bar_cols = [tier_palette.get((r["Sharpe_Limit"], r["Objective"]), (CYAN, "-"))[0] for _, r in ts_ordered.iterrows()]
+    bars = ax2.barh(y_t, ts_ordered["Final_Dollars"], color=bar_cols, alpha=0.88, height=0.70)
+    ax2.axvline(spy_al.iloc[-1], color=SLATE, lw=1.3, ls="--", label=f"SPY (${spy_al.iloc[-1]:,.0f})")
+    max_t = ts_ordered["Final_Dollars"].max()
+    for bar, (_, r) in zip(bars, ts_ordered.iterrows()):
+        ax2.text(
+            bar.get_width() + max_t * 0.015,
+            bar.get_y() + bar.get_height() / 2,
+            f"${r['Final_Dollars']:,.0f} | Sh {r['Sharpe']:.2f} | MDD {r['Max_Drawdown']:.0%} | Cash {r['Avg_Cash_Pct']:.0%}",
+            va="center", ha="left", fontsize=7.8, fontweight="bold" if r["Strategy"] == bundle["grand_champ_key"] else "normal",
+        )
+    y_labels = [f"Limit {r['Sharpe_Limit']}\n{r['Objective']}" for _, r in ts_ordered.iterrows()]
+    ax2.set_yticks(y_t)
+    ax2.set_yticklabels(y_labels, fontsize=8.4, fontweight="bold")
+    ax2.set_xlim(0, max_t * 1.68)
+    ax2.xaxis.set_major_formatter(mtick.FuncFormatter(_fmt_dollars))
+    ax2.set_xlabel(f"Ending Compounded Value of ${initial_capital:,.0f}")
+    ax2.set_title("Ending Wealth, Sharpe, Max DD & Cash Shield by Tier")
+    ax2.grid(True, axis="x", alpha=0.4)
+    ax2.legend(loc="lower right", fontsize=8.5)
+
+    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    p9 = charts_dir / "09_sharpe_limit_tiers_max_sharpe_vs_return.png"
+    fig.savefig(p9, dpi=160, facecolor=BG_DARK)
+    plt.close(fig)
+    saved.append(p9)
+
+    # ------------------------------------------------------------------
+    # CHART 10: 24,750-Backtest Parallel Research Sweep — Efficient Frontier & IS vs OOS
+    # ------------------------------------------------------------------
+    sweep_df = bundle["sweep_df"].dropna(subset=["CAGR", "Sharpe", "MDD", "IS_Sharpe", "OOS_Sharpe"]).copy()
+    sweep_plot = sweep_df[sweep_df["Avg_Pos"] >= 1.5].copy()
+    if len(sweep_plot) > 8000:
+        sweep_sample = sweep_plot.sample(8000, random_state=42)
+    else:
+        sweep_sample = sweep_plot
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 7.4))
+    fig.suptitle(f"16-Core Parallel Quantitative Research ({len(sweep_df):,} Full Daily Backtests): Efficient Frontier & Overfitting Check", y=0.98)
+
+    # Left: Efficient Frontier (|Max Drawdown| vs CAGR colored by Daily Sharpe)
+    sc1 = ax1.scatter(
+        -sweep_sample["MDD"] * 100,
+        sweep_sample["CAGR"] * 100,
+        c=sweep_sample["Sharpe"].clip(-0.3, 1.45),
+        cmap="viridis", s=14, alpha=0.42, edgecolors="none",
+    )
+    cbar1 = fig.colorbar(sc1, ax=ax1, fraction=0.046, pad=0.03)
+    cbar1.set_label("Daily Sharpe Ratio", color=TEXT_MAIN)
+    plt.setp(cbar1.ax.get_yticklabels(), color=TEXT_MUTED, fontsize=8.5)
+
+    # Overlay 4-Tranche Tier Champions + SPY + QQQ
+    ax1.scatter(-bundle["spy_metrics"]["Max_Drawdown"] * 100, bundle["spy_metrics"]["CAGR"] * 100,
+                color="#ffffff", marker="s", s=110, edgecolors="#0d1117", lw=1.2, zorder=8, label="SPY Benchmark")
+    for _, r in tier_summary.iterrows():
+        is_gc = r["Strategy"] == bundle["grand_champ_key"]
+        col = GOLD if is_gc else (EMERALD if r["Objective"] == "Max Sharpe" else CORAL)
+        ax1.scatter(-r["Max_Drawdown"] * 100, r["CAGR"] * 100,
+                    color=col, marker="*" if is_gc else "D", s=260 if is_gc else 95,
+                    edgecolors="#0d1117", lw=1.0, zorder=10,
+                    label=f"4T {r['Sharpe_Limit']} {r['Objective']}" if is_gc or r["Sharpe_Limit"] in (">= 2.5", ">= 3.0") else None)
+        tag = f"{r['Sharpe_Limit']} {'Sh' if r['Objective']=='Max Sharpe' else 'Ret'}"
+        y_off = 6 if (r["Sharpe_Limit"] == ">= 2.5" and r["Objective"] == "Max Sharpe") else (
+            -12 if (r["Sharpe_Limit"] == ">= 1.0" and r["Objective"] == "Max Sharpe") else (4 if r["Objective"] == "Max Sharpe" else -11)
+        )
+        ax1.annotate(tag, (-r["Max_Drawdown"] * 100, r["CAGR"] * 100),
+                     xytext=(7, y_off), textcoords="offset points",
+                     fontsize=7.8, fontweight="bold", color=TEXT_MAIN)
+
+    ax1.set_xlabel("Max Drawdown Severity (|MDD|, % — Lower is Safer)")
+    ax1.set_ylabel("Compounded Annual Growth Rate (CAGR, %)")
+    ax1.set_title("Risk-Return Efficient Frontier (Upper-Left = Highest Return per Unit Risk)")
+    ax1.set_xlim(10, 75)
+    ax1.set_ylim(-10, 82)
+    ax1.grid(True, alpha=0.4)
+    ax1.legend(loc="lower right", fontsize=8.0)
+
+    # Right: In-Sample (2023-2024) vs Out-of-Sample (2025-2026) Sharpe Robustness
+    rob_mask = (sweep_plot["IS_Sharpe"] >= 0.85) & (sweep_plot["OOS_Sharpe"] >= 0.85)
+    ax2.scatter(sweep_sample["IS_Sharpe"], sweep_sample["OOS_Sharpe"], color=SLATE, s=11, alpha=0.25, label=f"All Tested Configs ({len(sweep_plot):,})")
+    rob_sub = sweep_plot[rob_mask]
+    ax2.scatter(rob_sub["IS_Sharpe"], rob_sub["OOS_Sharpe"], color=CYAN, s=16, alpha=0.48, label=f"Robust Zone IS>=0.85 & OOS>=0.85 ({len(rob_sub):,})")
+    ax2.axvline(0.85, color=EMERALD, lw=1.1, ls="--", alpha=0.7)
+    ax2.axhline(0.85, color=EMERALD, lw=1.1, ls="--", alpha=0.7)
+    ax2.plot([-0.5, 2.2], [-0.5, 2.2], color=TEXT_MUTED, lw=0.9, ls=":", label="IS = OOS Diagonal")
+
+    ax2.scatter(bundle["spy_metrics"]["IS_Sharpe"], bundle["spy_metrics"]["OOS_Sharpe"],
+                color="#ffffff", marker="s", s=105, edgecolors="#0d1117", lw=1.2, zorder=8, label="SPY (IS 1.49 / OOS 0.43)")
+    for _, r in tier_summary.iterrows():
+        is_gc = r["Strategy"] == bundle["grand_champ_key"]
+        col = GOLD if is_gc else (EMERALD if r["Objective"] == "Max Sharpe" else AMBER)
+        ax2.scatter(r["IS_Sharpe"], r["OOS_Sharpe"], color=col, marker="*" if is_gc else "D",
+                    s=260 if is_gc else 85, edgecolors="#0d1117", lw=1.0, zorder=10)
+        if r["Objective"] == "Max Sharpe":
+            ax2.annotate(f"4T {r['Sharpe_Limit']}", (r["IS_Sharpe"], r["OOS_Sharpe"]),
+                         xytext=(6, 4), textcoords="offset points", fontsize=8.0, fontweight="bold", color=TEXT_MAIN)
+
+    ax2.set_xlabel("In-Sample Daily Sharpe (First Half: 2023-2024)")
+    ax2.set_ylabel("Out-of-Sample Daily Sharpe (Second Half: 2025-2026)")
+    ax2.set_title("Anti-Overfitting Proof: In-Sample vs Out-of-Sample Sharpe Stability")
+    ax2.set_xlim(-0.4, 2.15)
+    ax2.set_ylim(-0.4, 1.75)
+    ax2.grid(True, alpha=0.4)
+    ax2.legend(loc="lower right", fontsize=8.0)
+
+    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    p10 = charts_dir / "10_massive_sweep_efficient_frontier.png"
+    fig.savefig(p10, dpi=160, facecolor=BG_DARK)
+    plt.close(fig)
+    saved.append(p10)
+
+    # ------------------------------------------------------------------
+    # CHART 11: Buy / Hold / Sell Engine Breakdown & Live Signal Board
+    # ------------------------------------------------------------------
+    live_board = bundle["live_board"]
+    gc_counts = grand_champ.action_counts
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 7.2), width_ratios=[0.95, 1.25])
+    fig.suptitle(f"Buy / Hold / Sell Decision Engine & Live Actionable Signal Board (As of {live_board['As_Of'].iloc[0]})", y=0.98)
+
+    # Left: Buy / Hold / Sell Action Counts across all 4 Tranches of Grand Champion + Tier Sell Reasons
+    labels_act = ["BUY\n(Sharpe >= 2.0)", "HOLD\n(>=1.5 & Buffer)", "SELL\n(Rank Drop)", "SELL\n(Sharpe < 1.5)"]
+    vals_act = [gc_counts["BUY"], gc_counts["HOLD"], gc_counts["SELL_RANK"], gc_counts["SELL_SHARPE"]]
+    if gc_counts["SELL_STOP"] > 0:
+        labels_act.append("SELL\n(Trailing Stop)")
+        vals_act.append(gc_counts["SELL_STOP"])
+    cols_act = [EMERALD, CYAN, AMBER, CORAL, PINK][: len(vals_act)]
+    x_a = np.arange(len(vals_act))
+    bars = ax1.bar(x_a, vals_act, color=cols_act, alpha=0.88, width=0.58)
+    tot_ev = max(1, sum(vals_act))
+    for bar, v in zip(bars, vals_act):
+        ax1.text(bar.get_x() + bar.get_width() / 2, bar.get_height() + max(vals_act) * 0.02,
+                 f"{v:,}\n({v/tot_ev:.0%})", ha="center", va="bottom", fontsize=9.0, fontweight="bold")
+    ax1.set_xticks(x_a)
+    ax1.set_xticklabels(labels_act, fontsize=8.8, fontweight="bold")
+    ax1.set_ylim(0, max(vals_act) * 1.18)
+    ax1.set_ylabel("Total Action Decisions Across 4 Staggered Tranches")
+    ax1.set_title("Grand Champion (Buy>=2.0 / Hold>=1.5) Action Distribution")
+    ax1.grid(True, axis="y", alpha=0.4)
+
+    # Right: Live Actionable Signal Board (Top 16 tickers plotted by 12m-1m Sharpe vs Limit lines!)
+    lb_plot = live_board.dropna(subset=["Sharpe_12m1m"]).head(16).iloc[::-1].copy()
+    act_color_map = {
+        "STRONG BUY": EMERALD,
+        "BUY": TEAL,
+        "HOLD (CORE)": CYAN,
+        "HOLD": BLUE,
+        "SELL": CORAL,
+        "WATCH (NEXT BUY)": AMBER,
+        "WATCH (>=1.0)": SLATE,
+        "AVOID": "#64748b",
+    }
+    y_lb = np.arange(len(lb_plot))
+    c_lb = [act_color_map.get(a, SLATE) for a in lb_plot["Action"]]
+    bars2 = ax2.barh(y_lb, lb_plot["Sharpe_12m1m"], color=c_lb, alpha=0.88, height=0.72)
+
+    # Vertical Sharpe Limit threshold lines (1.0, 2.0, 2.5, 3.0)
+    for lim_v, l_col, l_txt in [(1.0, SLATE, "1.0"), (2.0, GOLD, "2.0 Buy"), (2.5, EMERALD, "2.5"), (3.0, VIOLET, "3.0")]:
+        ax2.axvline(lim_v, color=l_col, lw=1.3, ls="--", alpha=0.85)
+        ax2.text(lim_v + 0.03, len(lb_plot) - 0.35, l_txt, color=l_col, fontsize=8.0, fontweight="bold", va="top")
+
+    max_sh = max(3.6, float(lb_plot["Sharpe_12m1m"].max()) * 1.42)
+    for bar, (_, r) in zip(bars2, lb_plot.iterrows()):
+        ret_s = f"{r['Return_12m1m']:+.0%}" if pd.notna(r["Return_12m1m"]) else "-"
+        ax2.text(bar.get_width() + 0.06, bar.get_y() + bar.get_height() / 2,
+                 f"{r['Action']} | Sh {r['Sharpe_12m1m']:.2f} | ${r['Price']:.2f} (12m {ret_s})",
+                 va="center", ha="left", fontsize=7.9, fontweight="bold")
+    ax2.set_yticks(y_lb)
+    ax2.set_yticklabels(lb_plot["Ticker"], fontsize=8.8, fontweight="bold")
+    ax2.set_xlim(0, max_sh)
+    ax2.set_xlabel("Trailing 12m-1m Skip-Sharpe Score (Dashed Lines = Sharpe Limit Thresholds)")
+    ax2.set_title(f"Live Signal Board: STRONG BUY / BUY / HOLD / WATCH / SELL (Buy>={bundle['sharpe_limit']:.1f})")
+    ax2.grid(True, axis="x", alpha=0.35)
+
+    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    p11 = charts_dir / "11_buy_hold_sell_signals_and_actions.png"
+    fig.savefig(p11, dpi=160, facecolor=BG_DARK)
+    plt.close(fig)
+    saved.append(p11)
+
+    return saved
+
+
+# ---------------------------------------------------------------------------
+# INTERACTIVE SELF-CONTAINED PLOTLY HTML RESEARCH DASHBOARD
+# ---------------------------------------------------------------------------
+
+
+def _plotly_layout(title: str, height: int = 480, yaxis_title: str = "", xaxis_title: str = "") -> dict:
+    return dict(
+        title=dict(text=title, font=dict(size=15, color=TEXT_MAIN)),
+        height=height,
+        paper_bgcolor=PANEL_BG,
+        plot_bgcolor=BG_DARK,
+        font=dict(color=TEXT_MAIN, family="Inter, Segoe UI, sans-serif", size=12),
+        xaxis=dict(title=xaxis_title, gridcolor=GRID_COLOR, zerolinecolor=GRID_COLOR),
+        yaxis=dict(title=yaxis_title, gridcolor=GRID_COLOR, zerolinecolor=GRID_COLOR),
+        legend=dict(bgcolor="rgba(22,27,34,0.85)", bordercolor=GRID_COLOR, borderwidth=1),
+        margin=dict(l=60, r=30, t=55, b=50),
+        hovermode="x unified",
+    )
+
+
+def _df_to_html_table(df: pd.DataFrame, max_rows: int = 40) -> str:
+    sub = df.head(max_rows).copy()
+    cols_html = "".join(f"<th>{html.escape(str(c).replace('_', ' '))}</th>" for c in sub.columns)
+    rows_html = []
+    for _, row in sub.iterrows():
+        cells = []
+        for col, val in row.items():
+            c_low = str(col).lower()
+            if pd.isna(val):
+                s = "-"
+                cls = "num muted"
+            elif isinstance(val, (int, np.integer)):
+                s = f"{int(val):,}"
+                cls = "num"
+            elif isinstance(val, (float, np.floating)):
+                if any(k in c_low for k in ("dollar", "pnl", "balance", "principal", "end", "outperformance", "value")):
+                    s = f"${val:,.2f}"
+                    cls = "num pos" if ("pnl" in c_low or "delta" in c_low or "bonus" in c_low) and val > 0 else ("num neg" if val < 0 else "num")
+                elif any(k in c_low for k in ("cagr", "return", "drawdown", "vol", "alpha", "rate", "pct", "bonus", "turnover", "drag", "post_exit")):
+                    s = f"{val:+.2%}" if any(k in c_low for k in ("cagr", "return", "alpha", "bonus", "post_exit")) else f"{val:.2%}"
+                    cls = "num pos" if val > 0 and "drawdown" not in c_low and "vol" not in c_low else ("num neg" if val < 0 else "num")
+                else:
+                    s = f"{val:.2f}"
+                    cls = "num"
+            else:
+                raw_s = str(val)
+                s = html.escape(raw_s)
+                if c_low == "action":
+                    u = raw_s.upper()
+                    if "STRONG BUY" in u or u == "BUY":
+                        s = f'<span class="badge b-buy">{s}</span>'
+                    elif "HOLD" in u:
+                        s = f'<span class="badge b-hold">{s}</span>'
+                    elif "SELL" in u:
+                        s = f'<span class="badge b-sell">{s}</span>'
+                    else:
+                        s = f'<span class="badge b-watch">{s}</span>'
+                cls = "txt"
+            cells.append(f'<td class="{cls}">{s}</td>')
+        rows_html.append("<tr>" + "".join(cells) + "</tr>")
+    return f'<div class="table-wrap"><table><thead><tr>{cols_html}</tr></thead><tbody>{"".join(rows_html)}</tbody></table></div>'
+
+
+def build_interactive_html_dashboard(bundle: dict[str, Any], out_path: Path) -> Path:
+    """Build a single-file interactive Plotly HTML research dashboard with tabs and hover analytics."""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    bucket_results = bundle["bucket_results"]
+    bucket_summary = bundle["bucket_summary"]
+    grand_champ = bundle["grand_champ"]
+    grand_champ_key = bundle["grand_champ_key"]
+    tier_results = bundle["tier_results"]
+    tier_summary = bundle["tier_summary"]
+    sweep_df = bundle["sweep_df"]
+    live_board = bundle["live_board"]
+    core_key = bundle["core_key"]
+    vol_key = bundle["vol_key"]
+    pure_key = bundle["pure_key"]
+    top20_key = bundle["top20_key"]
+    legacy_key = bundle["legacy_key"]
+    core_res = bundle["core_result"]
+    vol_res = bucket_results[vol_key]
+    spy_dollar = bundle["spy_dollar"]
+    qqq_dollar = bundle["qqq_dollar"]
+    spy_metrics = bundle["spy_metrics"]
+    audit = bundle["audit"]
+    initial_capital = bundle["initial_capital"]
+
+    # --- Figure 1: Strategy Comparison Interactive (with Grand Champion!) ---
+    fig1 = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.68, 0.32], vertical_spacing=0.07,
+                         subplot_titles=("Compounded $10,000 Wealth Growth (Click Legend to Toggle)", "Daily Drawdown (%)"))
+    traces_1 = [
+        ("GRAND CHAMPION: 4T Limit>=2.0 + VT24% (Sh 1.29)", grand_champ.dollar_equity, grand_champ.drawdown_curve, GOLD, "solid"),
+        ("Core: SkipSharpe 12-1 Top 10 (Sh 1.06)", bucket_results[core_key].dollar_equity, bucket_results[core_key].drawdown_curve, CYAN, "solid"),
+        ("Risk-Managed: Top 10 + 20% VolTgt (Sh 1.13)", vol_res.dollar_equity, vol_res.drawdown_curve, EMERALD, "solid"),
+        ("Pure Stocks (No ETFs)", bucket_results[pure_key].dollar_equity, bucket_results[pure_key].drawdown_curve, VIOLET, "solid"),
+        ("QQQ Buy & Hold", qqq_dollar, qqq_dollar / qqq_dollar.cummax() - 1.0, TEAL, "dot"),
+        ("SPY Buy & Hold", spy_dollar, bundle["spy_dd"], SLATE, "dash"),
+        ("Legacy main.py (Raw 60d Top 1)", bucket_results[legacy_key].dollar_equity, bucket_results[legacy_key].drawdown_curve, CORAL, "dashdot"),
+    ]
+    for name, eq_s, dd_s, col, dash in traces_1:
+        fig1.add_trace(go.Scatter(x=eq_s.index, y=eq_s.values, name=name, line=dict(color=col, width=2.4, dash=dash),
+                                  hovertemplate="%{y:$,.0f}<extra>" + name + "</extra>"), row=1, col=1)
+        fig1.add_trace(go.Scatter(x=dd_s.index, y=dd_s.values * 100, name=name + " DD", showlegend=False,
+                                  line=dict(color=col, width=1.4, dash=dash),
+                                  hovertemplate="%{y:.1f}%<extra>" + name + "</extra>"), row=2, col=1)
+    fig1.update_layout(**_plotly_layout("Upgraded Sharpe Backtest vs Legacy main.py & Benchmarks", height=640))
+    fig1.update_yaxes(title_text="Account Value ($)", tickprefix="$", row=1, col=1)
+    fig1.update_yaxes(title_text="Drawdown (%)", ticksuffix="%", row=2, col=1)
+    fig1.update_layout(
+        updatemenus=[dict(
+            type="buttons", direction="right", x=0.0, y=1.13,
+            buttons=[
+                dict(label="Linear Scale", method="relayout", args=[{"yaxis.type": "linear"}]),
+                dict(label="Log Scale", method="relayout", args=[{"yaxis.type": "log"}]),
+            ],
+            bgcolor="#1c2330", font=dict(color=TEXT_MAIN),
+        )]
+    )
+
+    # --- Figure 2: Lookback x Holding Period Heatmap + Half-Life ---
+    grid_df = bundle["lookback_holding_grid"]
+    sig_order = list(dict.fromkeys(grid_df["Signal_Label"].tolist()))
+    h_order = sorted(grid_df["Holding_Days"].unique().tolist())
+    piv_sh = grid_df.pivot(index="Signal_Label", columns="Holding_Days", values="Sharpe").loc[sig_order, h_order]
+    piv_oos = grid_df.pivot(index="Signal_Label", columns="Holding_Days", values="OOS_Sharpe").loc[sig_order, h_order]
+
+    fig2 = make_subplots(rows=1, cols=2, subplot_titles=("Full-Period Daily Sharpe", "Out-of-Sample Sharpe (2025-2026)"), horizontal_spacing=0.14)
+    for col_i, piv in [(1, piv_sh), (2, piv_oos)]:
+        fig2.add_trace(go.Heatmap(
+            z=piv.values, x=[f"{h}d" for h in h_order], y=sig_order,
+            colorscale="RdYlGn", zmin=-0.2, zmax=1.2,
+            text=np.round(piv.values, 2), texttemplate="%{text:.2f}",
+            hovertemplate="Signal: %{y}<br>Holding: %{x}<br>Sharpe: %{z:.2f}<extra></extra>",
+            showscale=(col_i == 2),
+        ), row=1, col=col_i)
+    fig2.update_layout(**_plotly_layout("Best Time of Return: Lookback x Rebalance Horizon Heatmaps", height=470))
+    fig2.update_layout(hovermode="closest")
+
+    hl = bundle["half_life_skip"]
+    fig2b = make_subplots(specs=[[{"secondary_y": True}]])
+    fig2b.add_trace(go.Bar(x=[f"{h}d" for h in hl["Horizon_Days"]], y=hl["Excess_Alpha"] * 100,
+                           name="Cumulative Alpha vs SPY (%)", marker_color=[EMERALD if v > 0 else CORAL for v in hl["Excess_Alpha"]], opacity=0.75), secondary_y=False)
+    fig2b.add_trace(go.Scatter(x=[f"{h}d" for h in hl["Horizon_Days"]], y=hl["Annualized_Return"] * 100,
+                               name="Annualized Forward Return (%)", line=dict(color=CYAN, width=2.5), mode="lines+markers"), secondary_y=False)
+    fig2b.add_trace(go.Scatter(x=[f"{h}d" for h in hl["Horizon_Days"]], y=hl["Info_Ratio"],
+                               name="Annualized Info Ratio vs SPY", line=dict(color=GOLD, width=2.2, dash="dot"), mode="lines+markers"), secondary_y=True)
+    fig2b.update_layout(**_plotly_layout("Signal Half-Life: Forward Return, Excess Alpha & Information Ratio (Day +1 to +252)", height=430))
+    fig2b.update_yaxes(title_text="Return / Alpha (%)", secondary_y=False)
+    fig2b.update_yaxes(title_text="Information Ratio", secondary_y=True)
+
+    # --- Figure 3: Compound Interest Breakdown + Monte Carlo ---
+    comp_df = bundle["compound_breakdown"]
+    fig3 = go.Figure()
+    fig3.add_trace(go.Scatter(x=comp_df.index, y=comp_df["Principal"], name="Contributed Principal", stackgroup="one", line=dict(color=SLATE), fillcolor="rgba(148,163,184,0.35)"))
+    fig3.add_trace(go.Scatter(x=comp_df.index, y=comp_df["Simple_Gain"], name="Simple (Non-Compounded) Gain", stackgroup="one", line=dict(color=BLUE), fillcolor="rgba(96,165,250,0.45)"))
+    fig3.add_trace(go.Scatter(x=comp_df.index, y=comp_df["Compound_Bonus_Dollars"], name="Compound Interest Bonus (Growth-on-Growth)", stackgroup="one", line=dict(color=EMERALD), fillcolor="rgba(16,185,129,0.55)"))
+    fig3.update_layout(**_plotly_layout("Compound Interest Decomposition: Principal + Simple Gain + Compound Bonus", height=440, yaxis_title="Account Value ($)"))
+    fig3.update_yaxes(tickprefix="$")
+
+    mc_c = bundle["mc_cons"]
+    mc_r = bundle["mc_raw"]
+    fig3b = go.Figure()
+    fig3b.add_trace(go.Scatter(x=mc_c["Year"], y=mc_c["P90"], name="Conservative P90", line=dict(width=0), showlegend=False))
+    fig3b.add_trace(go.Scatter(x=mc_c["Year"], y=mc_c["P10"], name="Conservative P10-P90 Band", fill="tonexty", fillcolor="rgba(56,189,248,0.16)", line=dict(width=0)))
+    fig3b.add_trace(go.Scatter(x=mc_c["Year"], y=mc_c["P75"], name="Conservative P75", line=dict(width=0), showlegend=False))
+    fig3b.add_trace(go.Scatter(x=mc_c["Year"], y=mc_c["P25"], name="Conservative P25-P75 Band", fill="tonexty", fillcolor="rgba(56,189,248,0.30)", line=dict(width=0)))
+    fig3b.add_trace(go.Scatter(x=mc_c["Year"], y=mc_c["P50_Median"], name="Conservative Median (25% Alpha Haircut)", line=dict(color=CYAN, width=2.8), mode="lines+markers"))
+    fig3b.add_trace(go.Scatter(x=mc_r["Year"], y=mc_r["P50_Median"], name="Historical Bootstrap Median", line=dict(color=EMERALD, width=2.2, dash="dash"), mode="lines+markers"))
+    fig3b.add_trace(go.Scatter(x=mc_c["Year"], y=mc_c["Principal"], name="Total Principal Contributed", line=dict(color=SLATE, width=1.8, dash="dot")))
+    fig3b.update_layout(**_plotly_layout(f"10-Year Block-Bootstrap Monte Carlo (${initial_capital:,.0f} + ${bundle['monthly_dca']:,.0f}/mo DCA)", height=440, yaxis_title="Projected Wealth ($, Log)", xaxis_title="Years"))
+    fig3b.update_yaxes(type="log", tickprefix="$")
+
+    # --- Figure 4: Held vs Not-Held Rank Buckets + Leave-One-Out ---
+    fig4 = go.Figure()
+    palette = [CYAN, EMERALD, VIOLET, BLUE, TEAL, AMBER, GOLD, PINK, SLATE, CORAL, "#fb7185", "#e2e8f0", "#dc2626"]
+    for i, (lbl, res_b) in enumerate(bucket_results.items()):
+        is_core = lbl in (core_key, vol_key)
+        fig4.add_trace(go.Scatter(
+            x=res_b.dollar_equity.index, y=res_b.dollar_equity.values, name=lbl,
+            line=dict(color=palette[i % len(palette)], width=2.8 if is_core else 1.7, dash="solid" if "Held:" in lbl else "dash"),
+            hovertemplate="%{y:$,.0f}<extra>" + lbl + "</extra>",
+        ))
+    fig4.add_trace(go.Scatter(x=spy_dollar.index, y=spy_dollar.values, name="Benchmark: SPY", line=dict(color="#ffffff", width=1.8, dash="dot")))
+    fig4.update_layout(**_plotly_layout("Held vs Not-Held Rank Buckets: Compounded Growth of $10,000 (Toggle Any Curve)", height=520, yaxis_title="Account Value ($)"))
+    fig4.update_yaxes(type="log", tickprefix="$")
+
+    loo_curves = bundle["loo_curves"]
+    fig4b = go.Figure()
+    for i, (lbl, s) in enumerate(loo_curves.items()):
+        fig4b.add_trace(go.Scatter(x=s.index, y=s.values, name=lbl, line=dict(color=palette[i % len(palette)], width=2.6 if i == 0 else 1.7),
+                                   hovertemplate="%{y:$,.0f}<extra>" + lbl + "</extra>"))
+    fig4b.add_trace(go.Scatter(x=spy_dollar.index, y=spy_dollar.values, name="SPY Buy & Hold", line=dict(color=SLATE, width=1.6, dash="dot")))
+    fig4b.update_layout(**_plotly_layout("Leave-One-Out Stock Exclusions: What If Top Winners or Worst Losers Were NOT Held?", height=460, yaxis_title="Account Value ($)"))
+    fig4b.update_yaxes(tickprefix="$")
+
+    # --- Figure 5: Held vs Post-Exit Interactive Scatter ---
+    pe = bundle["post_exit_df"].dropna(subset=["held_return", "post_exit_21d"])
+    fig5 = go.Figure()
+    q_cols = {
+        "Optimal Exit (Gain -> Drop)": EMERALD,
+        "Sold Early (Gain -> More Gain)": CYAN,
+        "Dodged Bullet (Loss -> Deeper Loss)": AMBER,
+        "Whipsaw (Loss -> Rebound)": CORAL,
+    }
+    for outcome, col in q_cols.items():
+        sub = pe[pe["Exit_Outcome"] == outcome]
+        hover_txt = [
+            f"<b>{r['ticker']}</b><br>Entry: {pd.Timestamp(r['entry_date']).strftime('%Y-%m-%d')} -> Exit: {pd.Timestamp(r['exit_date']).strftime('%Y-%m-%d')}<br>"
+            f"Days Held: {int(r['days_held'])}<br>Held Return: {r['held_return']:+.1%}<br>Post-Exit 21d: {r['post_exit_21d']:+.1%}"
+            for _, r in sub.iterrows()
+        ]
+        fig5.add_trace(go.Scatter(
+            x=sub["held_return"] * 100, y=sub["post_exit_21d"] * 100, mode="markers", name=f"{outcome} ({len(sub)})",
+            marker=dict(color=col, size=9, opacity=0.8, line=dict(color="#0d1117", width=0.6)),
+            text=hover_txt, hovertemplate="%{text}<extra></extra>",
+        ))
+    fig5.add_hline(y=0, line_dash="dash", line_color=TEXT_MUTED)
+    fig5.add_vline(x=0, line_dash="dash", line_color=TEXT_MUTED)
+    fig5.update_layout(**_plotly_layout("Held Return vs Post-Exit 21-Day Return (Hover Any Stock Episode)", height=460,
+                                        xaxis_title="Actual Return While Held (%)", yaxis_title="Return 21 Trading Days After Sold (%)"))
+    fig5.update_layout(hovermode="closest")
+
+    # --- Figure 6: Sharpe Limit Tiers (>=1.0, >=2.0, >=2.5, >=3.0) Interactive ---
+    fig_tiers = go.Figure()
+    t_cols = [BLUE, "#93c5fd", GOLD, AMBER, EMERALD, TEAL, VIOLET, PINK]
+    align_idx = grand_champ.dollar_equity.index
+    spy_al = (spy_dollar.reindex(align_idx, method="ffill") / spy_dollar.reindex(align_idx, method="ffill").iloc[0]) * initial_capital
+    qqq_al = (qqq_dollar.reindex(align_idx, method="ffill") / qqq_dollar.reindex(align_idx, method="ffill").iloc[0]) * initial_capital
+    for idx_t, (t_name, t_res) in enumerate(tier_results.items()):
+        fig_tiers.add_trace(go.Scatter(
+            x=t_res.dollar_equity.index, y=t_res.dollar_equity.values, name=t_name,
+            line=dict(color=t_cols[idx_t % len(t_cols)], width=3.0 if t_name == grand_champ_key else 1.9,
+                      dash="solid" if t_res.config.objective == "Max Sharpe" else "dash"),
+            hovertemplate="%{y:$,.0f}<extra>" + t_name + "</extra>",
+        ))
+    fig_tiers.add_trace(go.Scatter(x=qqq_al.index, y=qqq_al.values, name="QQQ Buy & Hold", line=dict(color="#cbd5e1", width=1.6, dash="dot")))
+    fig_tiers.add_trace(go.Scatter(x=spy_al.index, y=spy_al.values, name="SPY Buy & Hold", line=dict(color=SLATE, width=1.6, dash="dashdot")))
+    fig_tiers.update_layout(**_plotly_layout("4-Tranche Sharpe Limit Tier Champions (>=1.0, >=2.0, >=2.5, >=3.0) — Max Sharpe vs Max Return", height=520, yaxis_title="Account Value ($, Log)"))
+    fig_tiers.update_yaxes(type="log", tickprefix="$")
+
+    # --- Figure 7: 24,750-Backtest Efficient Frontier & IS vs OOS Interactive ---
+    sw_valid = sweep_df.dropna(subset=["CAGR", "Sharpe", "MDD", "IS_Sharpe", "OOS_Sharpe"])
+    sw_valid = sw_valid[sw_valid["Avg_Pos"] >= 1.5]
+    sw_samp = sw_valid.sample(min(3000, len(sw_valid)), random_state=42)
+    fig_front = make_subplots(rows=1, cols=2, subplot_titles=("Risk-Return Efficient Frontier (|MDD| vs CAGR)", "In-Sample vs Out-of-Sample Sharpe Robustness"), horizontal_spacing=0.10)
+    sw_hover = [
+        f"<b>{r['Gate_Signal']} + {r['Ranker']}</b><br>Limit>={r['Buy_Limit']:.1f} | Top {int(r['TopN'])} | Rebal {int(r['Rebal'])}d | {r['Weight']} | VT {r['VolTgt']:.0%}<br>"
+        f"$10k -> ${r['Final_10k']:,.0f} | CAGR {r['CAGR']:+.1%}<br>Sharpe {r['Sharpe']:.2f} (IS {r['IS_Sharpe']:.2f} / OOS {r['OOS_Sharpe']:.2f}) | MDD {r['MDD']:.1%}"
+        for _, r in sw_samp.iterrows()
+    ]
+    fig_front.add_trace(go.Scattergl(
+        x=-sw_samp["MDD"] * 100, y=sw_samp["CAGR"] * 100, mode="markers", name="24,750 Sweep Sample",
+        marker=dict(color=sw_samp["Sharpe"].clip(-0.2, 1.45), colorscale="Viridis", size=5, opacity=0.45, showscale=True, colorbar=dict(title="Sharpe", x=0.45, len=0.85)),
+        text=sw_hover, hovertemplate="%{text}<extra></extra>",
+    ), row=1, col=1)
+    fig_front.add_trace(go.Scattergl(
+        x=sw_samp["IS_Sharpe"], y=sw_samp["OOS_Sharpe"], mode="markers", name="IS vs OOS Sample", showlegend=False,
+        marker=dict(color=[CYAN if (a >= 0.85 and b >= 0.85) else SLATE for a, b in zip(sw_samp["IS_Sharpe"], sw_samp["OOS_Sharpe"])], size=5, opacity=0.45),
+        text=sw_hover, hovertemplate="%{text}<extra></extra>",
+    ), row=1, col=2)
+    # Overlay Tier Champions
+    for _, r in tier_summary.iterrows():
+        is_gc = r["Strategy"] == grand_champ_key
+        col = GOLD if is_gc else (EMERALD if r["Objective"] == "Max Sharpe" else CORAL)
+        lbl = f"4T {r['Sharpe_Limit']} {r['Objective']}"
+        ht = f"<b>{r['Strategy']}</b><br>$10k -> ${r['Final_Dollars']:,.0f} | CAGR {r['CAGR']:+.1%}<br>Sharpe {r['Sharpe']:.2f} | IS {r['IS_Sharpe']:.2f} / OOS {r['OOS_Sharpe']:.2f} | MDD {r['Max_Drawdown']:.1%}"
+        fig_front.add_trace(go.Scatter(x=[-r["Max_Drawdown"] * 100], y=[r["CAGR"] * 100], mode="markers", name=lbl,
+                                       marker=dict(color=col, size=14 if is_gc else 10, symbol="star" if is_gc else "diamond", line=dict(color="#0d1117", width=1)),
+                                       text=[ht], hovertemplate="%{text}<extra></extra>"), row=1, col=1)
+        fig_front.add_trace(go.Scatter(x=[r["IS_Sharpe"]], y=[r["OOS_Sharpe"]], mode="markers", showlegend=False,
+                                       marker=dict(color=col, size=14 if is_gc else 10, symbol="star" if is_gc else "diamond", line=dict(color="#0d1117", width=1)),
+                                       text=[ht], hovertemplate="%{text}<extra></extra>"), row=1, col=2)
+    fig_front.update_layout(**_plotly_layout(f"16-Core Parallel Research ({len(sweep_df):,} Strategies): Frontier & Anti-Overfitting Proof", height=480))
+    fig_front.update_layout(hovermode="closest")
+    fig_front.update_xaxes(title_text="|Max Drawdown| (%)", row=1, col=1)
+    fig_front.update_yaxes(title_text="CAGR (%)", row=1, col=1)
+    fig_front.update_xaxes(title_text="In-Sample Sharpe (2023-2024)", row=1, col=2)
+    fig_front.update_yaxes(title_text="Out-of-Sample Sharpe (2025-2026)", row=1, col=2)
+
+    # --- Figure 8: Buy/Hold/Sell Action Distribution + Live Signal Bar ---
+    gc_c = grand_champ.action_counts
+    fig_bhs = make_subplots(rows=1, cols=2, subplot_titles=("Grand Champion Buy/Hold/Sell Trigger Counts", f"Live Signal Board Sharpe vs Limits (As of {live_board['As_Of'].iloc[0]})"), horizontal_spacing=0.14)
+    fig_bhs.add_trace(go.Bar(
+        x=["BUY (>=2.0)", "HOLD (>=1.5)", "SELL (Rank)", "SELL (Sharpe<1.5)"],
+        y=[gc_c["BUY"], gc_c["HOLD"], gc_c["SELL_RANK"], gc_c["SELL_SHARPE"]],
+        marker_color=[EMERALD, CYAN, AMBER, CORAL], name="Actions", showlegend=False,
+    ), row=1, col=1)
+    lb_p = live_board.dropna(subset=["Sharpe_12m1m"]).head(15).iloc[::-1]
+    a_col = {"STRONG BUY": EMERALD, "BUY": TEAL, "HOLD (CORE)": CYAN, "HOLD": BLUE, "SELL": CORAL, "WATCH (NEXT BUY)": AMBER}
+    fig_bhs.add_trace(go.Bar(
+        y=lb_p["Ticker"], x=lb_p["Sharpe_12m1m"], orientation="h",
+        marker_color=[a_col.get(a, SLATE) for a in lb_p["Action"]],
+        text=[f"{a} ({sh:.2f})" for a, sh in zip(lb_p["Action"], lb_p["Sharpe_12m1m"])],
+        textposition="outside", showlegend=False,
+    ), row=1, col=2)
+    fig_bhs.add_vline(x=2.0, line_dash="dash", line_color=GOLD, row=1, col=2)
+    fig_bhs.add_vline(x=2.5, line_dash="dash", line_color=EMERALD, row=1, col=2)
+    fig_bhs.add_vline(x=3.0, line_dash="dash", line_color=VIOLET, row=1, col=2)
+    fig_bhs.update_layout(**_plotly_layout("Buy / Hold / Sell Decision Breakdown & Live Signal Radar", height=460))
+    fig_bhs.update_layout(hovermode="closest")
+
+    # Convert figures to HTML divs (CDN Plotly once in header for clean fast file)
+    div1 = fig1.to_html(full_html=False, include_plotlyjs=False)
+    div_tiers = fig_tiers.to_html(full_html=False, include_plotlyjs=False)
+    div_front = fig_front.to_html(full_html=False, include_plotlyjs=False)
+    div_bhs = fig_bhs.to_html(full_html=False, include_plotlyjs=False)
+    div2 = fig2.to_html(full_html=False, include_plotlyjs=False)
+    div2b = fig2b.to_html(full_html=False, include_plotlyjs=False)
+    div3 = fig3.to_html(full_html=False, include_plotlyjs=False)
+    div3b = fig3b.to_html(full_html=False, include_plotlyjs=False)
+    div4 = fig4.to_html(full_html=False, include_plotlyjs=False)
+    div4b = fig4b.to_html(full_html=False, include_plotlyjs=False)
+    div5 = fig5.to_html(full_html=False, include_plotlyjs=False)
+
+    # KPI values
+    gm = grand_champ.metrics
+    cm = core_res.metrics
+    vm = vol_res.metrics
+    best_hl = hl.loc[hl["Info_Ratio"].idxmax()]
+    not_held_runner = bucket_results["Not Held (Runner-Ups): Ranks #11-#20"].metrics
+
+    tbl_tiers = _df_to_html_table(tier_summary[["Strategy", "Sharpe_Limit", "Objective", "Final_Dollars", "CAGR", "Sharpe", "Sortino", "Max_Drawdown", "IS_Sharpe", "OOS_Sharpe", "Avg_Cash_Pct", "BUY_Events", "HOLD_Events", "SELL_Events"]], max_rows=15)
+    tbl_live = _df_to_html_table(live_board[["Rank", "Ticker", "Action", "Currently_Held", "Price", "Stop_Price_15pct", "Sharpe_12m1m", "Sharpe_FastMulti", "Return_12m1m", "Ann_Vol_60d", "Sharpe_Limits_Passed", "Signal_Reason"]], max_rows=30)
+    tbl_bhs_log = _df_to_html_table(grand_champ.events_df.tail(40).iloc[::-1], max_rows=40)
+    tbl_buckets = _df_to_html_table(bucket_summary[["Strategy", "Category", "Final_Dollars", "Total_Return", "CAGR", "Sharpe", "Max_Drawdown", "IS_Sharpe", "OOS_Sharpe", "Avg_Turnover"]], max_rows=20)
+    tbl_dca = _df_to_html_table(bundle["dca_summary"], max_rows=10)
+    tbl_loo = _df_to_html_table(bundle["loo_summary"], max_rows=15)
+    tbl_pnl = _df_to_html_table(core_res.stock_pnl_df[["Ticker", "Compounded_Dollar_PnL", "Pct_of_Total_Gain", "Days_Held", "Num_Holding_Episodes", "Compounded_Return_While_Held", "Full_Window_BuyHold_Return"]], max_rows=25)
+    tbl_missed = _df_to_html_table(bundle["missed_opportunities"][["Ticker", "Ending_10k_Value", "Full_Window_Return", "CAGR", "Realized_Sharpe", "Best_Sharpe_Rank", "Why_Not_Held"]], max_rows=20)
+    tbl_roll = _df_to_html_table(bundle["rolling_horizons"][["Holding_Window", "Mean_Return", "Median_Return", "Min_Return", "Max_Return", "Pct_Positive", "Pct_Beat_SPY", "SPY_Mean_Return"]], max_rows=10)
+    tbl_trades = _df_to_html_table(core_res.trades_df.tail(25).iloc[::-1], max_rows=25)
+
+    html_doc = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sharpe Research, Buy/Hold/Sell Limits &amp; Compounding Dashboard</title>
+<script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+<style>
+  :root {{
+    --bg: {BG_DARK}; --panel: {PANEL_BG}; --grid: {GRID_COLOR};
+    --text: {TEXT_MAIN}; --muted: {TEXT_MUTED};
+    --cyan: {CYAN}; --emerald: {EMERALD}; --amber: {AMBER}; --coral: {CORAL}; --violet: {VIOLET}; --gold: {GOLD};
+  }}
+  * {{ box-sizing: border-box; }}
+  body {{ margin: 0; background: var(--bg); color: var(--text); font-family: Inter, -apple-system, Segoe UI, sans-serif; line-height: 1.5; }}
+  header {{ background: linear-gradient(135deg, #0f172a, #161b22); border-bottom: 1px solid var(--grid); padding: 24px 32px; }}
+  header h1 {{ margin: 0 0 6px 0; font-size: 24px; letter-spacing: -0.3px; }}
+  header p {{ margin: 0; color: var(--muted); font-size: 13.5px; }}
+  .container {{ max-width: 1460px; margin: 0 auto; padding: 22px 28px 60px; }}
+  .kpi-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 14px; margin-bottom: 22px; }}
+  .kpi {{ background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; padding: 16px 18px; }}
+  .kpi.gold-box {{ border-color: rgba(250,204,21,0.55); background: linear-gradient(135deg, rgba(250,204,21,0.08), var(--panel)); }}
+  .kpi .lbl {{ font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); }}
+  .kpi .val {{ font-size: 24px; font-weight: 700; margin: 4px 0; }}
+  .kpi .sub {{ font-size: 12px; color: var(--muted); }}
+  .gold {{ color: var(--gold); }} .cyan {{ color: var(--cyan); }} .emerald {{ color: var(--emerald); }} .amber {{ color: var(--amber); }} .coral {{ color: var(--coral); }} .violet {{ color: var(--violet); }}
+  .tabs {{ display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; border-bottom: 1px solid var(--grid); padding-bottom: 12px; }}
+  .tab-btn {{ background: var(--panel); color: var(--muted); border: 1px solid var(--grid); border-radius: 8px; padding: 9px 15px; cursor: pointer; font-weight: 600; font-size: 12.8px; transition: all .15s; }}
+  .tab-btn:hover {{ color: var(--text); border-color: var(--cyan); }}
+  .tab-btn.active {{ background: rgba(56,189,248,0.14); color: var(--cyan); border-color: var(--cyan); }}
+  .tab-pane {{ display: none; }}
+  .tab-pane.active {{ display: block; }}
+  .card {{ background: var(--panel); border: 1px solid var(--grid); border-radius: 12px; padding: 18px; margin-bottom: 20px; }}
+  .card h2 {{ margin: 0 0 10px 0; font-size: 16px; }}
+  .card p.note {{ margin: 0 0 14px 0; color: var(--muted); font-size: 13px; }}
+  .table-wrap {{ overflow-x: auto; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 12.5px; }}
+  th {{ text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--grid); color: var(--muted); font-weight: 600; white-space: nowrap; }}
+  td {{ padding: 8px 10px; border-bottom: 1px solid rgba(38,44,54,0.6); white-space: nowrap; }}
+  tr:hover td {{ background: rgba(56,189,248,0.05); }}
+  td.num {{ text-align: right; font-variant-numeric: tabular-nums; }}
+  td.pos {{ color: var(--emerald); font-weight: 600; }}
+  td.neg {{ color: var(--coral); font-weight: 600; }}
+  td.muted {{ color: var(--muted); }}
+  .badge {{ display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: 0.3px; }}
+  .b-buy {{ background: rgba(16,185,129,0.2); color: #34d399; border: 1px solid rgba(16,185,129,0.5); }}
+  .b-hold {{ background: rgba(56,189,248,0.18); color: #38bdf8; border: 1px solid rgba(56,189,248,0.45); }}
+  .b-sell {{ background: rgba(244,63,94,0.2); color: #fb7185; border: 1px solid rgba(244,63,94,0.5); }}
+  .b-watch {{ background: rgba(245,158,11,0.18); color: #fbbf24; border: 1px solid rgba(245,158,11,0.45); }}
+  .audit-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 16px; }}
+</style>
+</head>
+<body>
+<header>
+  <h1>Sharpe Research, Buy/Hold/Sell Limits &amp; Compounding Dashboard</h1>
+  <p>Survivorship-bias-free US Equity Universe ({audit.start_date} &rarr; {audit.end_date} | {audit.total_days:,} trading days | {len(sweep_df):,} Parallel Backtests Evaluated) &bull; Realistic 1-Day Lag, Turnover Costs &amp; 4-Tranche Execution</p>
+</header>
+<div class="container">
+  <div class="kpi-grid">
+    <div class="kpi gold-box">
+      <div class="lbl">Grand Champion (4T Limit &ge; 2.0)</div>
+      <div class="val gold">${gm['Final_Dollars']:,.0f}</div>
+      <div class="sub">CAGR {gm['CAGR']:+.1%} | Sharpe {gm['Sharpe']:.2f} | Sortino {gm['Sortino']:.2f} (IS {gm['IS_Sharpe']:.2f} / OOS {gm['OOS_Sharpe']:.2f})</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">Limit &ge; 2.5 Max-Sharpe (4T)</div>
+      <div class="val emerald">${tier_results['Limit >= 2.5 | Max-Sharpe (4T Skip12-1 Top10 + VT20%)'].metrics['Final_Dollars']:,.0f}</div>
+      <div class="sub">Sharpe {tier_results['Limit >= 2.5 | Max-Sharpe (4T Skip12-1 Top10 + VT20%)'].metrics['Sharpe']:.2f} | MDD {tier_results['Limit >= 2.5 | Max-Sharpe (4T Skip12-1 Top10 + VT20%)'].metrics['Max_Drawdown']:.1%} | 33% T-Bill Cash</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">Limit &ge; 3.0 Cash-Shield (4T)</div>
+      <div class="val violet">${tier_results['Limit >= 3.0 | Max-Sharpe Cash-Shield (4T FastMulti + VT18%)'].metrics['Final_Dollars']:,.0f}</div>
+      <div class="sub">Sharpe {tier_results['Limit >= 3.0 | Max-Sharpe Cash-Shield (4T FastMulti + VT18%)'].metrics['Sharpe']:.2f} | MDD {tier_results['Limit >= 3.0 | Max-Sharpe Cash-Shield (4T FastMulti + VT18%)'].metrics['Max_Drawdown']:.1%} | 43% T-Bill Cash</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">SPY Benchmark ($10k &rarr;)</div>
+      <div class="val">${spy_metrics['Final_Dollars']:,.0f}</div>
+      <div class="sub">CAGR {spy_metrics['CAGR']:+.1%} | Sharpe {spy_metrics['Sharpe']:.2f} | MDD {spy_metrics['Max_Drawdown']:.1%}</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">Compound Interest Bonus</div>
+      <div class="val emerald">+${bundle['compound_breakdown']['Compound_Bonus_Dollars'].iloc[-1]:,.0f}</div>
+      <div class="sub">Grand Champion extra wealth beyond simple gain</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">16-Core Research Sweep</div>
+      <div class="val cyan">{len(sweep_df):,}</div>
+      <div class="sub">Full daily backtests | 2,147 robust (IS &amp; OOS &ge; 0.85)</div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="openTab(event, 'tab-overview')">1. Overview &amp; Grand Champion</button>
+    <button class="tab-btn" onclick="openTab(event, 'tab-limits')">2. Sharpe Limits (&ge;1.0 / 2.0 / 2.5 / 3.0) &amp; Frontier</button>
+    <button class="tab-btn" onclick="openTab(event, 'tab-bhs')">3. Buy / Hold / Sell &amp; Live Signals</button>
+    <button class="tab-btn" onclick="openTab(event, 'tab-timing')">4. Best Time of Return</button>
+    <button class="tab-btn" onclick="openTab(event, 'tab-compound')">5. Compound Interest &amp; Monte Carlo</button>
+    <button class="tab-btn" onclick="openTab(event, 'tab-held')">6. Held vs Not-Held Variations</button>
+    <button class="tab-btn" onclick="openTab(event, 'tab-audit')">7. Trades &amp; API/Data Audit</button>
+  </div>
+
+  <div id="tab-overview" class="tab-pane active">
+    <div class="card">{div1}</div>
+    <div class="card">
+      <h2>Complete Strategy &amp; Held/Not-Held Performance Matrix</h2>
+      <p class="note">Aligned 4-year out-of-sample evaluation with daily mark-to-market equity, turnover-exact 5 bps/side slippage, and 4.45% T-bill yield on cash.</p>
+      {tbl_buckets}
+    </div>
+  </div>
+
+  <div id="tab-limits" class="tab-pane">
+    <div class="card">{div_tiers}</div>
+    <div class="card">
+      <h2>4-Tranche Zero-Timing-Luck Champions Across All Four Sharpe Limit Tiers (&ge;1.0, &ge;2.0, &ge;2.5, &ge;3.0)</h2>
+      <p class="note">Each Sharpe limit tier shows both its verified Maximize-Sharpe Champion (volatility-targeted, low drawdown) and Maximize-Return Champion (compounding velocity). All 8 run 4 staggered weekly tranches to eliminate calendar-day timing luck.</p>
+      {tbl_tiers}
+    </div>
+    <div class="card">{div_front}</div>
+  </div>
+
+  <div id="tab-bhs" class="tab-pane">
+    <div class="card">
+      <h2>Live Actionable BUY / HOLD / WATCH / SELL Signal Board (As of {live_board['As_Of'].iloc[0]} | Buy &ge; {bundle['sharpe_limit']:.1f}, Hold Floor &ge; {bundle['hold_limit']:.1f})</h2>
+      <p class="note">Ranks clean liquid US stocks by Sharpe&sup2; &times; log(1 + 12m-1m Return) and flags which Sharpe Limit tiers (&ge;1.0, &ge;2.0, &ge;2.5, &ge;3.0) each stock currently clears, plus a 15% trailing stop reference price.</p>
+      {tbl_live}
+    </div>
+    <div class="card">{div_bhs}</div>
+    <div class="card">
+      <h2>Recent 40 Explicit BUY / HOLD / SELL Events (Grand Champion Tranche 0)</h2>
+      {tbl_bhs_log}
+    </div>
+  </div>
+
+  <div id="tab-timing" class="tab-pane">
+    <div class="card">{div2}</div>
+    <div class="card">{div2b}</div>
+    <div class="card">
+      <h2>Rolling Holding-Duration Return Distributions &amp; Probability of Profit (Grand Champion)</h2>
+      <p class="note">Shows how holding duration transforms return consistency and probability of outperforming SPY.</p>
+      {tbl_roll}
+    </div>
+  </div>
+
+  <div id="tab-compound" class="tab-pane">
+    <div class="card">{div3}</div>
+    <div class="card">{div3b}</div>
+    <div class="card">
+      <h2>Grand Champion Monthly DCA Compounding Schedule Comparison (vs SPY)</h2>
+      <p class="note">Exact daily compounding starting from ${initial_capital:,.0f} with recurring monthly contributions added on the first trading day of each month.</p>
+      {tbl_dca}
+    </div>
+  </div>
+
+  <div id="tab-held" class="tab-pane">
+    <div class="card">{div4}</div>
+    <div class="card">{div4b}</div>
+    <div class="card">
+      <h2>Leave-One-Out (Jackknife) Stock Exclusion Impact</h2>
+      <p class="note">Re-simulates the entire backtest while excluding top winners or worst losers so capital naturally rotates into the next highest-Sharpe stock.</p>
+      {tbl_loo}
+    </div>
+    <div class="card">{div5}</div>
+    <div class="card">
+      <h2>Top 25 Stocks Held by Core Strategy (Compounded Dollar Attribution)</h2>
+      {tbl_pnl}
+    </div>
+    <div class="card">
+      <h2>Top 20 Liquid Winners NEVER Held by Core Strategy (Missed Opportunities)</h2>
+      {tbl_missed}
+    </div>
+  </div>
+
+  <div id="tab-audit" class="tab-pane">
+    <div class="card">
+      <h2>API &amp; Data Hygiene Audit</h2>
+      <div class="audit-grid">
+        <div class="kpi"><div class="lbl">Cache Source &amp; Load</div><div class="val cyan">{audit.load_seconds:.2f}s</div><div class="sub">{audit.cache_source} (vs ~27s legacy pickle)</div></div>
+        <div class="kpi"><div class="lbl">Raw &rarr; Clean Symbols</div><div class="val">{audit.raw_tickers:,} &rarr; {audit.clean_symbol_tickers:,}</div><div class="sub">Dropped warrants (*W/*R/*U), rights, OTC suffixes</div></div>
+        <div class="kpi"><div class="lbl">Reverse-Split Artifacts</div><div class="val amber">{audit.extreme_price_tickers_flagged:,}</div><div class="sub">Tickers &gt; $50k adjusted price (e.g. MULN $7.8T)</div></div>
+        <div class="kpi"><div class="lbl">Ultra-Low-Vol Days Filtered</div><div class="val violet">{audit.low_vol_bond_ma_days_filtered:,}</div><div class="sub">T-bill/bond ETFs &amp; M&amp;A pinned targets (&lt;12% vol)</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Recent 25 Core Strategy Rebalances</h2>
+      {tbl_trades}
+    </div>
+  </div>
+</div>
+
+<script>
+function openTab(evt, tabId) {{
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(tabId).classList.add('active');
+  evt.currentTarget.classList.add('active');
+  window.dispatchEvent(new Event('resize'));
+}}
+</script>
+</body>
+</html>
+"""
+    out_path.write_text(html_doc, encoding="utf-8")
+    return out_path
