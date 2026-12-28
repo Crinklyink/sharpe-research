@@ -55,6 +55,8 @@ class BHSConfig:
     vol_target: float = 0.20         # 0.0 = disabled (Max Return); e.g. 0.18-0.24 for Max Sharpe
     vol_mode: str = "downside"       # "downside" (asymmetric semi-vol: ignores upside breakouts!) | "symmetric"
     trailing_stop: float = 0.0       # 0.0 = disabled; e.g. 0.18 = 18% daily peak-to-trough stop
+    max_pair_corr: float = 1.0       # < 1.0 enables point-in-time Anti-Crowding correlation cap (e.g. 0.65)
+    corr_lookback: int = 60          # Trailing trading days for pairwise correlation anti-crowding check
     n_tranches: int = 4              # 4 = staggered weekly tranches (eliminates rebalance-day timing luck!)
     slippage_bps: float = 5.0
     execution_lag: int = 1
@@ -365,17 +367,36 @@ def run_single_tranche_bhs(
                 action_counts["HOLD"] += 1
                 rebal_actions.append({"col_idx": c_i, "Action": "HOLD", "Reason": f"SHARPE_OK ({g[c_i]:.2f}, Rank #{rank_map.get(c_i, 0)+1})", "Sharpe_Score": g[c_i]})
 
-            # 2. Fill open slots with BUY candidates passing buy_sharpe_min
+            # 2. Fill open slots with BUY candidates passing buy_sharpe_min (and optional Anti-Crowding corr cap!)
             kept_set = set(kept)
             new_buys: list[int] = []
             slots = max(0, cfg.top_n - len(kept))
             if slots > 0:
-                for c_i in order:
+                use_corr = cfg.max_pair_corr < 0.99
+                sub_norm = None
+                pool_pos: dict[int, int] = {}
+                if use_corr and len(order) > 0:
+                    pool = list(dict.fromkeys(kept + [int(x) for x in order[:45]]))
+                    w_lo = max(0, t - cfg.corr_lookback + 1)
+                    sub_r = np.nan_to_num(ret_mat[w_lo : t + 1, :][:, pool], nan=0.0)
+                    sub_r = sub_r - sub_r.mean(axis=0, keepdims=True)
+                    norms = np.linalg.norm(sub_r, axis=0, keepdims=True)
+                    sub_norm = sub_r / np.where(norms > 1e-9, norms, 1.0)
+                    pool_pos = {col_i: pi for pi, col_i in enumerate(pool)}
+
+                chosen_so_far = list(kept)
+                scan_order = order[:45] if use_corr else order
+                for c_i in scan_order:
                     ci = int(c_i)
                     if ci in kept_set:
                         continue
                     if g[ci] >= cfg.buy_sharpe_min:
+                        if use_corr and chosen_so_far and sub_norm is not None and ci in pool_pos:
+                            v_cand = sub_norm[:, pool_pos[ci]]
+                            if any(float(np.dot(v_cand, sub_norm[:, pool_pos[s]])) > cfg.max_pair_corr for s in chosen_so_far if s in pool_pos):
+                                continue
                         new_buys.append(ci)
+                        chosen_so_far.append(ci)
                         action_counts["BUY"] += 1
                         rebal_actions.append({"col_idx": ci, "Action": "BUY", "Reason": f"SHARPE_LIMIT_PASS ({g[ci]:.2f} >= {cfg.buy_sharpe_min:.2f})", "Sharpe_Score": g[ci]})
                         if len(new_buys) >= slots:

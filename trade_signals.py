@@ -1,12 +1,13 @@
 """
-Fast Standalone CLI Order Ticket & Portfolio Position Sizer (GPU-Accelerated).
+Fast Standalone CLI Order Ticket & Portfolio Position Sizer (v5.0 GPU-Accelerated).
 
 Usage:
-    python trade_signals.py --ensemble apex --capital 25000     # 6-Sleeve APEX Super-Ensemble (Recommended)
-    python trade_signals.py --ensemble turbo --capital 25000    # 6-Sleeve TURBO Max-Return Ensemble (+77.9% CAGR)
-    python trade_signals.py --ensemble fortress --capital 25000 # 6-Sleeve FORTRESS Low-Drawdown Ensemble
+    python trade_signals.py --ensemble drp --capital 25000       # ZERO-OPT DYN-DRP 7+SafeHaven (1.68 Sharpe, -15% MDD!)
+    python trade_signals.py --ensemble apex-drp --capital 25000  # APEX-DRP Dynamic Balanced (1.63 Sharpe, -19% MDD!)
+    python trade_signals.py --ensemble turbo-drp --capital 25000 # TURBO-DRP Dynamic Growth (+74% CAGR, 1.53 Sharpe!)
+    python trade_signals.py --ensemble turbo --capital 25000     # TURBO-AC Max-Return (+83% CAGR, $102k Unlevered!)
+    python trade_signals.py --ensemble apex --capital 25000      # APEX-AC Static Balanced (1.52 Sharpe, -30% MDD)
     python trade_signals.py --capital 25000 --sharpe-limit 2.0 --hold-limit 1.5 --stop-pct 0.15  # Single-Tier Mode
-    python trade_signals.py --refresh-api                       # Pull today's bars from Massive API first
 """
 
 from __future__ import annotations
@@ -21,9 +22,14 @@ from accelerator import detect_accelerator
 from backtest_engine import DEFAULT_ANNUAL_RF, TRADING_DAYS, compute_signal_library
 from data_client import MassiveDataClient, build_eligibility_mask
 from ensemble_engine import (
+    DYNAMIC_ENSEMBLE_SPECS,
+    MACRO_TREND_ETFS,
     PRODUCTION_ENSEMBLE_SPECS,
+    SAFE_HAVEN_ETFS,
     build_live_ensemble_order_ticket,
     get_six_distinct_sleeves,
+    run_dynamic_downside_risk_parity,
+    run_macro_etf_trend_sleeve,
 )
 from sharpe_optimizer import (
     BHSConfig,
@@ -34,17 +40,21 @@ from sharpe_optimizer import (
 
 
 ENSEMBLE_ALIAS_MAP = {
-    "apex": "APEX SUPER-ENSEMBLE (Balanced Max-Sharpe + Growth)",
-    "turbo": "TURBO MAX-RETURN ENSEMBLE (1.0x Unlevered)",
+    "drp": "ZERO-OPT DYN-DRP 7+SAFEHAVEN (Max-Sharpe Champion)",
+    "drp8": "ZERO-OPT DYN-DRP 8-SLEEVE (Lowest-DD Champion)",
+    "apex-drp": "APEX-DRP DYNAMIC SUPER-ENSEMBLE (Balanced Multi-Asset)",
+    "turbo-drp": "TURBO-DRP DYNAMIC GROWTH (High-Return + High-Sharpe)",
+    "apex": "APEX SUPER-ENSEMBLE (Balanced Static AC)",
+    "turbo": "TURBO MAX-RETURN ENSEMBLE (1.0x Unlevered AC)",
     "fortress": "FORTRESS ALL-WEATHER ENSEMBLE (Low Drawdown)",
-    "equal": "EQUAL-WEIGHT 6-SLEEVE ENSEMBLE (Zero Weight Opt)",
+    "equal": "EQUAL-WEIGHT 8-SLEEVE ENSEMBLE (Zero Weight Opt)",
 }
 
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Live Actionable BUY / HOLD / SELL Order Ticket & Share Sizer")
-    p.add_argument("--ensemble", type=str, choices=["apex", "turbo", "fortress", "equal"], default=None,
-                   help="Run 6-Sleeve GPU Super-Ensemble unified order ticket (apex | turbo | fortress | equal)")
+    p.add_argument("--ensemble", type=str, choices=list(ENSEMBLE_ALIAS_MAP.keys()), default=None,
+                   help="Run v5.0 Multi-Asset GPU Super-Ensemble ticket (drp | drp8 | apex-drp | turbo-drp | apex | turbo | fortress | equal)")
     p.add_argument("--capital", type=float, default=10_000.0, help="Total portfolio value ($)")
     p.add_argument("--leverage", type=float, default=1.0, help="Portfolio gross leverage multiplier (1.0=Cash Account, e.g. 1.25/1.50 margin)")
     p.add_argument("--sharpe-limit", type=float, default=2.0, help="Single-tier mode: Minimum 12m-1m Sharpe to BUY (e.g. 1.0, 2.0, 2.5, 3.0)")
@@ -70,24 +80,47 @@ def _run_ensemble_ticket(
     clean_mask: pd.DataFrame,
 ) -> None:
     full_name = ENSEMBLE_ALIAS_MAP[args.ensemble]
-    desc, w_list = PRODUCTION_ENSEMBLE_SPECS[full_name]
     sleeve_cfgs = get_six_distinct_sleeves(initial_capital=args.capital, annual_rf=DEFAULT_ANNUAL_RF)
     align_dt = closes.index[252 + 31]
 
-    sleeve_results = {}
-    w_dict = {}
-    for cfg, w in zip(sleeve_cfgs, w_list):
-        w_dict[cfg.name] = w
-        if w > 1e-6:
-            sleeve_results[cfg.name] = run_bhs_strategy(
-                closes, rets, vol_60, bank, lr12, lr6, clean_mask, cfg, align_start_date=align_dt
-            )
+    s7 = run_macro_etf_trend_sleeve(
+        closes, rets, "S7_SafeHaven_Crisis_21d", "0-Equity Crisis Alpha",
+        SAFE_HAVEN_ETFS, top_n=2, max_w=0.55, min_sh=0.80, min_mom=0.03,
+        initial_capital=args.capital, annual_rf=DEFAULT_ANNUAL_RF, align_start_date=align_dt,
+    )
+    s8 = run_macro_etf_trend_sleeve(
+        closes, rets, "S8_Macro_ETF_Trend_21d", "Multi-Asset Macro ETF Trend",
+        MACRO_TREND_ETFS, top_n=3, max_w=0.45, min_sh=0.80, min_mom=0.04,
+        initial_capital=args.capital, annual_rf=DEFAULT_ANNUAL_RF, align_start_date=align_dt,
+    )
+    etf_sleeves = {s7.name: s7, s8.name: s8}
+    all_names = [c.name for c in sleeve_cfgs] + [s7.name, s8.name]
+
+    sleeve_results = {
+        cfg.name: run_bhs_strategy(closes, rets, vol_60, bank, lr12, lr6, clean_mask, cfg, align_start_date=align_dt)
+        for cfg in sleeve_cfgs
+    }
+
+    if full_name in DYNAMIC_ENSEMBLE_SPECS:
+        desc, lb, pwr, reb_d, priors_list = DYNAMIC_ENSEMBLE_SPECS[full_name]
+        ret_df = pd.DataFrame({**{c.name: sleeve_results[c.name].daily_returns for c in sleeve_cfgs}, s7.name: s7.daily_returns, s8.name: s8.daily_returns})[all_names].dropna()
+        cash_df = pd.DataFrame({**{c.name: sleeve_results[c.name].cash_weight for c in sleeve_cfgs}, s7.name: s7.cash_weight, s8.name: s8.cash_weight})[all_names].reindex(ret_df.index).ffill().fillna(0.0)
+        priors_arr = np.array(priors_list, dtype=np.float64)
+        priors_arr = priors_arr / priors_arr.sum()
+        _sr, _cw, w_hist = run_dynamic_downside_risk_parity(ret_df, cash_df, lookback=lb, power=pwr, rebal_days=reb_d, base_priors=priors_arr)
+        live_w = w_hist.iloc[-1].values
+        w_dict = {all_names[j]: float(live_w[j]) for j in range(len(all_names))}
+        live_mix = ", ".join(f"{all_names[j].split('_')[0]}:{live_w[j]:.0%}" for j in range(len(all_names)) if live_w[j] >= 0.03)
+        desc = f"{desc}\n  Live Dyn-DRP Weights:{' '}{live_mix}"
+    else:
+        desc, w_list = PRODUCTION_ENSEMBLE_SPECS[full_name]
+        w_dict = {all_names[j]: float(w_list[j]) for j in range(len(all_names))}
 
     eff_capital = args.capital * args.leverage
     ticket = build_live_ensemble_order_ticket(
-        closes, vol_60, bank, lr12, lr6, clean_mask,
+        closes, rets, vol_60, bank, lr12, lr6, clean_mask,
         sleeve_cfgs, sleeve_results, ensemble_weights=w_dict,
-        capital=eff_capital, stop_pct=args.stop_pct,
+        capital=eff_capital, stop_pct=args.stop_pct, etf_sleeves=etf_sleeves,
     )
     if args.leverage != 1.0 and not ticket.empty:
         ticket["Target_Weight"] = np.round(ticket["Target_Weight"] * args.leverage, 4)

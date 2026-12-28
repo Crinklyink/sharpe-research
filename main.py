@@ -123,14 +123,14 @@ def main() -> None:
     grand_champ_key = "Limit >= 2.0 | GRAND CHAMPION Max-Sharpe (4T Skip12-1 + Downside VT20%)"
     grand_champ = tier_results[grand_champ_key]
 
-    # 3B. 6-FACTOR ORTHOGONAL GPU SUPER-ENSEMBLE ENGINE (500,000,000-Portfolio Full-Throttle RX 7900 XT Search)
-    print("[Ensemble] Running 6-Factor Orthogonal GPU Super-Ensemble Suite (500,000,000 portfolios on GPU)...")
+    # 3B. v5.0 MULTI-ASSET 8-SLEEVE DYNAMIC DOWNSIDE RISK-PARITY & GPU SUPER-ENSEMBLE ENGINE
+    print("[Ensemble] Running v5.0 8-Sleeve Multi-Asset Dynamic Risk-Parity + 500M GPU Search...")
     ensemble_bundle = run_gpu_ensemble_suite(
         closes, rets, vol_60, signal_bank, log_r12, log_r6, clean_mask,
         initial_capital=args.capital, slippage_bps=args.slippage_bps,
         execution_lag=args.lag, annual_rf=args.rf, n_gpu_ensembles=500_000_000,
     )
-    apex_res = ensemble_bundle["ensembles"][ensemble_bundle["apex_key"]]
+    apex_res = ensemble_bundle["ensembles"][ensemble_bundle["turbo_drp_key"]]
     turbo_res = ensemble_bundle["ensembles"][ensemble_bundle["turbo_key"]]
 
     # Load or run GPU / 16-Core Parallel Research Sweep (40,500 strategies)
@@ -250,8 +250,12 @@ def main() -> None:
     ensemble_bundle["ensemble_summary"].to_csv(REPORTS_DIR / "ensemble_champions.csv", index=False)
     ensemble_bundle["sleeve_summary"].to_csv(REPORTS_DIR / "ensemble_sleeves.csv", index=False)
     ensemble_bundle["margin_scaling"].to_csv(REPORTS_DIR / "ensemble_margin_scaling.csv", index=False)
+    ensemble_bundle["drp_ticket"].to_csv(REPORTS_DIR / "live_drp_ensemble_ticket.csv", index=False)
     ensemble_bundle["apex_ticket"].to_csv(REPORTS_DIR / "live_apex_ensemble_ticket.csv", index=False)
     ensemble_bundle["turbo_ticket"].to_csv(REPORTS_DIR / "live_turbo_ensemble_ticket.csv", index=False)
+    drp7_w = ensemble_bundle["ensembles"][ensemble_bundle["drp7_key"]].dynamic_weights_df
+    if drp7_w is not None:
+        drp7_w.to_csv(REPORTS_DIR / "ensemble_dyn_drp_weights.csv")
     tier_summary.to_csv(REPORTS_DIR / "sharpe_limit_tier_champions.csv", index=False)
     grand_champ.events_df.to_csv(REPORTS_DIR / "buy_hold_sell_trade_log.csv", index=False)
     live_board.to_csv(REPORTS_DIR / "live_buy_hold_sell_signals.csv", index=False)
@@ -314,17 +318,17 @@ def main() -> None:
     }
 
     if not args.no_charts:
-        print("[Charts] Generating 13 high-DPI research PNGs & 8-tab interactive Plotly HTML dashboard...")
+        print("[Charts] Generating 14 high-DPI research PNGs & 8-tab interactive Plotly HTML dashboard...")
         chart_paths = generate_all_static_charts(bundle, CHARTS_DIR)
         dash_path = build_interactive_html_dashboard(bundle, REPORTS_DIR / "sharpe_research_dashboard.html")
         print(f"[Charts] Saved {len(chart_paths)} PNGs in {CHARTS_DIR}/ and dashboard at {dash_path}")
 
     # 10. Print Executive Console Summary
-    print("\n" + "=" * 102)
-    print(f"  6-SLEEVE GPU SUPER-ENSEMBLE CHAMPIONS ({ensemble_bundle['gpu_n_evaluated']:,} Portfolios in {ensemble_bundle['gpu_ms']:.1f}ms on {ensemble_bundle['gpu_backend']})")
-    print("=" * 102)
+    print("\n" + "=" * 104)
+    print(f"  v5.0 MULTI-ASSET 8-SLEEVE DYNAMIC RISK-PARITY & GPU ENSEMBLES ({ensemble_bundle['gpu_n_evaluated']:,} GPU Evals in {ensemble_bundle['gpu_ms']:.0f}ms)")
+    print("=" * 104)
     print(f"{'Ensemble':<56} | {'$10k End':>9} | {'CAGR':>6} | {'Sharpe':>6} | {'Sort':>5} | {'MDD':>6} | {'IS/OOS':>11} | {'Cash':>4}")
-    print("-" * 102)
+    print("-" * 104)
     for _, r in ensemble_bundle["ensemble_summary"].iterrows():
         print(
             f"{r['Ensemble'][:56]:<56} | ${r['Final_Dollars']:>8,.0f} | {r['CAGR']:>5.1%} | "
@@ -339,6 +343,7 @@ def main() -> None:
     ms_disp["Max_Drawdown"] = ms_disp["Max_Drawdown"].map(lambda x: f"{x:.1%}")
     ms_disp["Sharpe"] = ms_disp["Sharpe"].map(lambda x: f"{x:.2f}")
     ms_disp["Sortino"] = ms_disp["Sortino"].map(lambda x: f"{x:.2f}")
+    ms_disp["Calmar"] = ms_disp["Calmar"].map(lambda x: f"{x:.2f}")
     ms_disp["IS_Sharpe"] = ms_disp["IS_Sharpe"].map(lambda x: f"{x:.2f}")
     ms_disp["OOS_Sharpe"] = ms_disp["OOS_Sharpe"].map(lambda x: f"{x:.2f}")
     print(ms_disp.to_string(index=False))
@@ -355,32 +360,26 @@ def main() -> None:
             f"{r['IS_Sharpe']:>5.2f}/{r['OOS_Sharpe']:<5.2f} | {r['Avg_Cash_Pct']:>3.0%}"
         )
 
-    print(f"\n--- APEX SUPER-ENSEMBLE COMPOUND INTEREST BREAKDOWN ($10k Start, $0/mo DCA) ---")
+    print(f"\n--- v5.0 TURBO-DRP COMPOUND INTEREST BREAKDOWN ($10k Start, $0/mo DCA) ---")
     cb = compound_breakdown.iloc[-1]
     print(f"  Initial Principal:               ${cb['Principal']:>10,.2f}")
     print(f"  + Simple (Non-Compounded) Gain:  ${cb['Simple_Gain']:>10,.2f}")
     print(f"  + Pure Compound Interest Bonus:  ${cb['Compound_Bonus_Dollars']:>10,.2f}  <-- Growth-on-Growth!")
     print(f"  = Ending Compounded Wealth:      ${cb['Compounded_Balance']:>10,.2f}  (Sharpe {apex_res.metrics['Sharpe']:.2f} | Sortino {apex_res.metrics['Sortino']:.2f})")
 
-    print("\n--- APEX SUPER-ENSEMBLE MONTHLY DCA COMPOUNDING SUMMARY ---")
+    print("\n--- v5.0 TURBO-DRP MONTHLY DCA COMPOUNDING SUMMARY ---")
     print(dca_summary.to_string(index=False))
 
-    print(f"\n--- UNIFIED LIVE APEX SUPER-ENSEMBLE ORDER TICKET (As of {closes.index[-1].strftime('%Y-%m-%d')} | ${args.capital:,.0f} Cash Account) ---")
-    at_disp = ensemble_bundle["apex_ticket"][
+    print(f"\n--- UNIFIED LIVE ZERO-OPT DYN-DRP (1.68 Sh!) MULTI-ASSET ORDER TICKET (As of {closes.index[-1].strftime('%Y-%m-%d')} | ${args.capital:,.0f}) ---")
+    at_disp = ensemble_bundle["drp_ticket"][
         ["Action", "Ticker", "Sleeve_Votes", "Sleeves", "Price", "Target_Weight", "Target_Dollars", "Est_Shares", "Stop_Price_15pct", "Sharpe_12m1m"]
-    ].copy()
+    ].head(18).copy()
     if not at_disp.empty:
         at_disp["Target_Weight"] = at_disp["Target_Weight"].map(lambda x: f"{x:.1%}" if x > 0 else "-")
         at_disp["Target_Dollars"] = at_disp["Target_Dollars"].map(lambda x: f"${x:,.0f}" if x > 0 else "-")
         print(at_disp.to_string(index=False))
 
-    print(f"\n--- SINGLE-TIER LIVE BUY / HOLD / SELL SIGNAL BOARD (Buy>={args.sharpe_limit:.1f} / Hold>={args.hold_limit:.1f}) ---")
-    disp_cols = ["Rank", "Ticker", "Action", "Price", "Stop_Price_15pct", "Sharpe_12m1m", "Sharpe_FastMulti", "Return_12m1m", "Sharpe_Limits_Passed", "Signal_Reason"]
-    lb_disp = live_board.head(14)[disp_cols].copy()
-    lb_disp["Return_12m1m"] = lb_disp["Return_12m1m"].map(lambda x: f"{x:+.1%}" if pd.notna(x) else "-")
-    print(lb_disp.to_string(index=False))
-
-    print(f"\nCompleted full upgraded v3.0 GPU Super-Ensemble pipeline in {time.time() - t_start:.1f}s.")
+    print(f"\nCompleted full upgraded v5.0 Multi-Asset GPU Super-Ensemble pipeline in {time.time() - t_start:.1f}s.")
 
 
 if __name__ == "__main__":

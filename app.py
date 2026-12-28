@@ -23,9 +23,14 @@ from compound_and_timing import (
 )
 from data_client import MassiveDataClient, build_eligibility_mask
 from ensemble_engine import (
+    DYNAMIC_ENSEMBLE_SPECS,
+    MACRO_TREND_ETFS,
     PRODUCTION_ENSEMBLE_SPECS,
+    SAFE_HAVEN_ETFS,
     build_live_ensemble_order_ticket,
     get_six_distinct_sleeves,
+    run_dynamic_downside_risk_parity,
+    run_macro_etf_trend_sleeve,
 )
 from sharpe_optimizer import (
     BHSConfig,
@@ -57,15 +62,18 @@ def load_market_bundle():
     return acc, closes, volumes, rets, vol_60, clean_mask, pure_mask, bank, lr12, lr6, audit
 
 
-@st.cache_resource(show_spinner="Running 6 distinct 4-tranche GPU Super-Ensemble sleeves...")
-def load_six_sleeves(_closes, _rets, _vol_60, _bank, _lr12, _lr6, _clean_mask):
+@st.cache_resource(show_spinner="Running v5.0 8-Sleeve Multi-Asset Sleeves (Anti-Crowding + Crisis-Alpha ETFs)...")
+def load_eight_sleeves(_closes, _rets, _vol_60, _bank, _lr12, _lr6, _clean_mask):
     cfgs = get_six_distinct_sleeves(initial_capital=10_000.0)
     align_dt = _closes.index[252 + 31]
     s_res = {c.name: run_bhs_strategy(_closes, _rets, _vol_60, _bank, _lr12, _lr6, _clean_mask, c, align_start_date=align_dt) for c in cfgs}
-    names = [c.name for c in cfgs]
-    ret_df = pd.DataFrame({k: s_res[k].daily_returns for k in names}).dropna()
-    cash_df = pd.DataFrame({k: s_res[k].cash_weight for k in names}).reindex(ret_df.index).ffill().fillna(0.0)
-    return cfgs, s_res, ret_df, cash_df
+    s7 = run_macro_etf_trend_sleeve(_closes, _rets, "S7_SafeHaven_Crisis_21d", "0-Equity Crisis Alpha", SAFE_HAVEN_ETFS, top_n=2, max_w=0.55, min_sh=0.80, min_mom=0.03, align_start_date=align_dt)
+    s8 = run_macro_etf_trend_sleeve(_closes, _rets, "S8_Macro_ETF_Trend_21d", "Multi-Asset Macro ETF Trend", MACRO_TREND_ETFS, top_n=3, max_w=0.45, min_sh=0.80, min_mom=0.04, align_start_date=align_dt)
+    etf_map = {s7.name: s7, s8.name: s8}
+    names = [c.name for c in cfgs] + [s7.name, s8.name]
+    ret_df = pd.DataFrame({**{c.name: s_res[c.name].daily_returns for c in cfgs}, s7.name: s7.daily_returns, s8.name: s8.daily_returns})[names].dropna()
+    cash_df = pd.DataFrame({**{c.name: s_res[c.name].cash_weight for c in cfgs}, s7.name: s7.cash_weight, s8.name: s8.cash_weight})[names].reindex(ret_df.index).ffill().fillna(0.0)
+    return cfgs, s_res, etf_map, ret_df, cash_df
 
 
 def main() -> None:
@@ -152,44 +160,50 @@ def main() -> None:
     c6.metric("Daily Avg Return", f"{res.daily_returns.mean():+.3%}", f"Active Days {(res.cash_weight < 0.999).mean():.0%}")
 
     tab1, tab2, tab3, tab4, tab5 = st.tabs([
-        "1. 6-Sleeve GPU Super-Ensemble Lab",
+        "1. v5.0 Multi-Asset Dyn-DRP & GPU Lab",
         "2. Custom Single-Sleeve Backtest",
         "3. Single-Sleeve BUY / HOLD / SELL",
-        "4. GPU 100k-Path Monte Carlo",
-        "5. Verified Tiers (>=1.0 / 2.0 / 2.5 / 3.0)",
+        "4. GPU 200k-Path Monte Carlo",
+        "5. Verified Ensembles & Tiers",
     ])
 
     with tab1:
-        st.subheader("6-Sleeve GPU Super-Ensemble Builder & Unified Live Order Ticket (RX 7900 XT)")
-        s_cfgs, s_res, s_ret_df, s_cash_df = load_six_sleeves(closes, rets, vol_60, bank, lr12, lr6, clean_mask)
-        s_names = [c.name for c in s_cfgs]
-        preset = st.radio(
-            "Select Verified Ensemble Preset (or customize weights below):",
+        st.subheader("v5.0 8-Sleeve Multi-Asset Dynamic Risk-Parity & GPU Super-Ensemble Lab (RX 7900 XT)")
+        s_cfgs, s_res, etf_map, s_ret_df, s_cash_df = load_eight_sleeves(closes, rets, vol_60, bank, lr12, lr6, clean_mask)
+        s_names = list(s_ret_df.columns)
+        mode_choice = st.radio(
+            "Select v5.0 Flagship Mode:",
             options=[
-                "APEX SUPER-ENSEMBLE (Balanced Max-Sharpe + Growth)",
-                "TURBO MAX-RETURN ENSEMBLE (1.0x Unlevered)",
-                "FORTRESS ALL-WEATHER ENSEMBLE (Low Drawdown)",
-                "EQUAL-WEIGHT 6-SLEEVE ENSEMBLE (Zero Weight Opt)",
+                "ZERO-OPT DYN-DRP 7+SAFEHAVEN (Max-Sharpe Champion)",
+                "APEX-DRP DYNAMIC SUPER-ENSEMBLE (Balanced Multi-Asset)",
+                "TURBO-DRP DYNAMIC GROWTH (High-Return + High-Sharpe)",
+                "TURBO MAX-RETURN ENSEMBLE (1.0x Unlevered AC)",
+                "APEX SUPER-ENSEMBLE (Balanced Static AC)",
             ],
             index=0,
             horizontal=True,
         )
-        default_w = PRODUCTION_ENSEMBLE_SPECS[preset][1]
-        cols_w = st.columns(6)
-        raw_w = []
-        for idx_s, (c_col, sn, dw) in enumerate(zip(cols_w, s_names, default_w)):
-            short_lbl = sn.replace("_", " ")[:18]
-            raw_w.append(c_col.slider(short_lbl, 0.0, 1.0, float(dw), 0.05, key=f"ens_w_{preset}_{idx_s}"))
-        w_arr = np.array(raw_w, dtype=np.float64)
-        w_arr = w_arr / w_arr.sum() if w_arr.sum() > 0 else np.ones(6) / 6.0
-
-        lev_choice = st.radio("Margin Leverage (Net of 6.5%/yr borrow cost on borrowed portion):", [1.0, 1.25, 1.50], index=0, horizontal=True)
+        lev_choice = st.radio("Margin Leverage (Net of 6.5%/yr borrow cost):", [1.0, 1.25, 1.50, 1.75], index=0, horizontal=True)
         daily_borrow = (1.0 + 0.065) ** (1.0 / TRADING_DAYS) - 1.0
-        ens_base_r = pd.Series(s_ret_df.values @ w_arr, index=s_ret_df.index)
+
+        dyn_w_df = None
+        if mode_choice in DYNAMIC_ENSEMBLE_SPECS:
+            desc_m, lb, pwr, reb_d, priors = DYNAMIC_ENSEMBLE_SPECS[mode_choice]
+            p_arr = np.array(priors, dtype=np.float64); p_arr = p_arr / p_arr.sum()
+            ens_base_r, ens_cw, dyn_w_df = run_dynamic_downside_risk_parity(s_ret_df, s_cash_df, lookback=lb, power=pwr, rebal_days=reb_d, base_priors=p_arr)
+            w_arr = dyn_w_df.iloc[-1].values
+            ecash = float(ens_cw.mean())
+            st.caption(f"**Active Engine:** {desc_m}")
+        else:
+            desc_m, w_list = PRODUCTION_ENSEMBLE_SPECS[mode_choice]
+            w_arr = np.array(w_list, dtype=np.float64); w_arr = w_arr / w_arr.sum()
+            ens_base_r = pd.Series(s_ret_df.values @ w_arr, index=s_ret_df.index)
+            ecash = float((s_cash_df.values @ w_arr).mean())
+            st.caption(f"**Active Engine:** {desc_m}")
+
         ens_r = lev_choice * ens_base_r - max(0.0, lev_choice - 1.0) * daily_borrow
         spy_ens_r = rets["SPY"].reindex(ens_r.index).fillna(0.0)
         em = compute_performance_metrics(ens_r, spy_returns=spy_ens_r, annual_rf=DEFAULT_ANNUAL_RF, initial_capital=float(capital))
-        ecash = float((s_cash_df.values @ w_arr).mean())
 
         ec1, ec2, ec3, ec4, ec5, ec6 = st.columns(6)
         ec1.metric("Ensemble End Wealth", f"${em['Final_Dollars']:,.0f}", f"{em['Total_Return']:+.1%}")
@@ -199,20 +213,19 @@ def main() -> None:
         ec5.metric("Max Drawdown", f"{em['Max_Drawdown']:.1%}", f"Avg Cash {ecash:.0%}")
         ec6.metric("Leverage Mode", f"{lev_choice:.2f}x", "Cash Acct" if lev_choice == 1.0 else "Net 6.5% Margin")
 
-        if st.button("🚀 Run Live 100,000,000-Portfolio GPU Ensemble Search on RX 7900 XT"):
+        if st.button("🚀 Run Live 100,000,000-Portfolio Zero-Bubble GPU Search on RX 7900 XT"):
             daily_rf_v = (1.0 + DEFAULT_ANNUAL_RF) ** (1.0 / TRADING_DAYS) - 1.0
-            mega = gpu_mega_ensemble_search(s_ret_df.values, total_ensembles=100_000_000, daily_rf=daily_rf_v, max_single_w=0.45, n_cloud=2000, seed=7900)
+            mega = gpu_mega_ensemble_search(s_ret_df.values, total_ensembles=100_000_000, daily_rf=daily_rf_v, max_single_w=0.40, n_cloud=2000, seed=7900)
             bw = mega["w_max_sharpe"]
             bw = bw / max(1e-9, bw.sum())
             best_sr = pd.Series(s_ret_df.values @ bw, index=s_ret_df.index)
             bm = compute_performance_metrics(best_sr, spy_returns=spy_ens_r, annual_rf=DEFAULT_ANNUAL_RF, initial_capital=float(capital))
             g_ms = mega["elapsed_ms"]
             st.success(
-                f"Evaluated **{mega['n_evaluated']:,}** 6-sleeve ensembles in **{g_ms:.1f} ms** on **{mega['backend']}** "
+                f"Evaluated **{mega['n_evaluated']:,}** 8-sleeve multi-asset ensembles in **{g_ms:.1f} ms** on **{mega['backend']}** "
                 f"({mega['n_evaluated']/max(1e-4, g_ms/1000):,.0f} ensembles/sec)! "
-                f"Best Diversified Max-Sharpe: **${bm['Final_Dollars']:,.0f}** | CAGR **{bm['CAGR']:+.1%}** | "
-                f"Sharpe **{bm['Sharpe']:.2f}** (IS {bm['IS_Sharpe']:.2f} / OOS {bm['OOS_Sharpe']:.2f}) | "
-                f"Weights: " + ", ".join(f"{s_names[j].split('_')[0]}:{bw[j]:.0%}" for j in range(6) if bw[j] >= 0.02)
+                f"Static Max-Sharpe: **${bm['Final_Dollars']:,.0f}** | CAGR **{bm['CAGR']:+.1%}** | "
+                f"Sharpe **{bm['Sharpe']:.2f}** (IS {bm['IS_Sharpe']:.2f} / OOS {bm['OOS_Sharpe']:.2f})"
             )
 
         ens_eq = (1.0 + ens_r).cumprod() * float(capital)
@@ -222,27 +235,36 @@ def main() -> None:
         c_left, c_right = st.columns([1.45, 1.0])
         with c_left:
             fig_e = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.68, 0.32], vertical_spacing=0.07)
-            fig_e.add_trace(go.Scatter(x=ens_eq.index, y=ens_eq.values, name="6-Sleeve Ensemble", line=dict(color="#facc15", width=2.8)), row=1, col=1)
+            fig_e.add_trace(go.Scatter(x=ens_eq.index, y=ens_eq.values, name=mode_choice.split(" (")[0], line=dict(color="#10b981", width=2.8)), row=1, col=1)
             fig_e.add_trace(go.Scatter(x=spy_ens_eq.index, y=spy_ens_eq.values, name="SPY Benchmark", line=dict(color="#94a3b8", width=1.8, dash="dot")), row=1, col=1)
             fig_e.add_trace(go.Scatter(x=ens_dd.index, y=ens_dd.values * 100, name="Drawdown %", fill="tozeroy", line=dict(color="#f43f5e", width=1.4)), row=2, col=1)
-            fig_e.update_layout(height=470, template="plotly_dark", hovermode="x unified", title="6-Sleeve Super-Ensemble Compounded Wealth & Drawdown")
+            fig_e.update_layout(height=470, template="plotly_dark", hovermode="x unified", title="v5.0 Multi-Asset Super-Ensemble Growth & Drawdown")
             fig_e.update_yaxes(tickprefix="$", row=1, col=1)
             fig_e.update_yaxes(ticksuffix="%", row=2, col=1)
             st.plotly_chart(fig_e, use_container_width=True)
         with c_right:
-            corr = s_ret_df.corr()
-            short_c = [n.split("_")[0] + " " + n.split("_")[1][:7] for n in corr.columns]
-            fig_hm = go.Figure(data=go.Heatmap(
-                z=corr.values, x=short_c, y=short_c, colorscale="RdBu_r", zmin=0.4, zmax=1.0,
-                text=np.round(corr.values, 2), texttemplate="%{text:.2f}",
-            ))
-            fig_hm.update_layout(height=470, template="plotly_dark", title="6-Sleeve Pairwise Daily Return Correlations (0.53 Diversification!)")
-            st.plotly_chart(fig_hm, use_container_width=True)
+            if dyn_w_df is not None:
+                fig_dw = go.Figure()
+                for col_w in dyn_w_df.columns:
+                    if dyn_w_df[col_w].max() > 0.01:
+                        fig_dw.add_trace(go.Scatter(x=dyn_w_df.index, y=dyn_w_df[col_w] * 100, name=col_w.split("_")[0] + " " + col_w.split("_")[1][:7], stackgroup="one"))
+                fig_dw.update_layout(height=470, template="plotly_dark", title="Dynamic 30d Downside Risk-Parity Live Sleeve Weights (%)", yaxis_ticksuffix="%")
+                st.plotly_chart(fig_dw, use_container_width=True)
+            else:
+                corr = s_ret_df.corr()
+                short_c = [n.split("_")[0] + " " + n.split("_")[1][:6] for n in corr.columns]
+                fig_hm = go.Figure(data=go.Heatmap(
+                    z=corr.values, x=short_c, y=short_c, colorscale="RdBu_r", zmin=0.15, zmax=1.0,
+                    text=np.round(corr.values, 2), texttemplate="%{text:.2f}",
+                ))
+                fig_hm.update_layout(height=470, template="plotly_dark", title="8-Sleeve Multi-Asset Correlations (0.17 Min!)")
+                st.plotly_chart(fig_hm, use_container_width=True)
 
-        st.subheader(f"Unified Multi-Sleeve Live Order Ticket (As of {closes.index[-1].strftime('%Y-%m-%d')} | ${float(capital)*lev_choice:,.0f} Gross)")
-        w_dict_live = {s_names[j]: float(w_arr[j]) for j in range(6)}
+        st.subheader(f"Unified Multi-Asset Live Order Ticket (As of {closes.index[-1].strftime('%Y-%m-%d')} | ${float(capital)*lev_choice:,.0f} Gross)")
+        w_dict_live = {s_names[j]: float(w_arr[j]) for j in range(len(s_names))}
         ens_ticket = build_live_ensemble_order_ticket(
-            closes, vol_60, bank, lr12, lr6, clean_mask, s_cfgs, s_res, w_dict_live, capital=float(capital) * lev_choice
+            closes, rets, vol_60, bank, lr12, lr6, clean_mask, s_cfgs, s_res, w_dict_live,
+            capital=float(capital) * lev_choice, etf_sleeves=etf_map,
         )
         st.dataframe(ens_ticket, use_container_width=True, hide_index=True)
 

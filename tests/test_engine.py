@@ -16,7 +16,7 @@ from accelerator import detect_accelerator, gpu_evaluate_ensembles, gpu_mega_ens
 from backtest_engine import BacktestConfig, compute_signal_library, run_backtest
 from compound_and_timing import compute_compound_breakdown
 from data_client import build_eligibility_mask, is_clean_ticker_symbol
-from ensemble_engine import build_live_ensemble_order_ticket, get_six_distinct_sleeves
+from ensemble_engine import build_live_ensemble_order_ticket, get_six_distinct_sleeves, run_dynamic_downside_risk_parity
 from sharpe_optimizer import BHSConfig, build_extended_signal_bank, run_bhs_strategy
 
 
@@ -173,12 +173,31 @@ class TestQuantEngineIntegrity(unittest.TestCase):
         align_dt = closes.index[252 + 31]
         s_res = {c.name: run_bhs_strategy(closes, rets, vol_60, bank, lr12, lr6, mask, c, align_start_date=align_dt) for c in cfgs}
         w_eq = {c.name: 1.0 / len(cfgs) for c in cfgs}
-        ticket = build_live_ensemble_order_ticket(closes, vol_60, bank, lr12, lr6, mask, cfgs, s_res, w_eq, capital=20_000.0)
+        ticket = build_live_ensemble_order_ticket(closes, rets, vol_60, bank, lr12, lr6, mask, cfgs, s_res, w_eq, capital=20_000.0)
         if not ticket.empty:
             self.assertLessEqual(float(ticket["Target_Weight"].sum()), 1.005)
             self.assertTrue((ticket["Target_Dollars"] >= 0).all())
             self.assertTrue((ticket["Est_Shares"] >= 0).all())
             self.assertTrue(set(ticket["Action"].unique()).issubset({"STRONG BUY", "BUY / ADD", "BUY", "HOLD (CORE)", "HOLD", "SELL"}))
+
+    def test_v5_dynamic_downside_risk_parity_zero_lookahead_and_slippage(self) -> None:
+        """Verify Dyn-DRP has zero lookahead, sums to 1.0 daily, and charges exact turnover slippage."""
+        rng = np.random.default_rng(55)
+        dates = pd.bdate_range("2024-01-02", periods=260)
+        ret_df = pd.DataFrame(rng.normal(0.001, 0.015, size=(260, 4)), index=dates, columns=["A", "B", "C", "D"])
+        cash_df = pd.DataFrame(0.1, index=dates, columns=["A", "B", "C", "D"])
+
+        # Zero-lookahead check: shock future returns after day 180 -> returns <= day 180 MUST be identical!
+        ret_shock = ret_df.copy()
+        ret_shock.iloc[181:] = -0.25
+        r1, _c1, w1 = run_dynamic_downside_risk_parity(ret_df, cash_df, lookback=30, power=1.0, rebal_days=5, slippage_bps=5.0)
+        r2, _c2, _w2 = run_dynamic_downside_risk_parity(ret_shock, cash_df, lookback=30, power=1.0, rebal_days=5, slippage_bps=5.0)
+        np.testing.assert_allclose(r1.iloc[:181].values, r2.iloc[:181].values, rtol=0.0, atol=1e-12)
+        np.testing.assert_allclose(w1.sum(axis=1).values, np.ones(260), atol=1e-9)
+
+        # Higher slippage strictly reduces compounded ending wealth
+        r_hi, _, _ = run_dynamic_downside_risk_parity(ret_df, cash_df, lookback=30, power=1.0, rebal_days=5, slippage_bps=50.0)
+        self.assertGreater(float((1.0 + r1).prod()), float((1.0 + r_hi).prod()))
 
 
 if __name__ == "__main__":
