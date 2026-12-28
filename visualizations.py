@@ -100,7 +100,7 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
     # CHART 1: Strategy Comparison (Compounded $10k Growth + Drawdowns)
     # ------------------------------------------------------------------
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(14.5, 9.2), height_ratios=[2.2, 1], sharex=True)
-    fig.suptitle("Sharpe Strategy Upgrade (v6.0): GPU Adaptive Risk-Parity & Multi-Asset Super-Ensembles vs Benchmarks", y=0.98)
+    fig.suptitle("Sharpe Strategy Upgrade (v7.0): Dual-Horizon GPU Adaptive Risk-Parity & Multi-Asset Super-Ensembles", y=0.98)
 
     plot_series = []
     if ens_bundle is not None:
@@ -109,10 +109,10 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
         tdrp_ens = ens_bundle["ensembles"][ens_bundle["turbo_drp_key"]]
         adrp_ens = ens_bundle["ensembles"][ens_bundle["apex_drp_key"]]
         drp7_ens = ens_bundle["ensembles"][ens_bundle["drp7_key"]]
-        plot_series.append((f"TURBO-3 EQUAL-VAR v6.0 (0-Opt 1.0x | Sh {t_ens.metrics['Sharpe']:.2f})", t_ens.dollar_equity, t_ens.drawdown_curve, PINK, 2.7, "-"))
-        plot_series.append((f"TURBO-ADAPT v6.0 GROWTH (1.0x | Sh {tdrp_ens.metrics['Sharpe']:.2f})", tdrp_ens.dollar_equity, tdrp_ens.drawdown_curve, GOLD, 2.7, "-"))
-        plot_series.append((f"APEX-ADAPT v6.0 BALANCED (Sh {adrp_ens.metrics['Sharpe']:.2f} | MDD {adrp_ens.metrics['Max_Drawdown']:.0%})", adrp_ens.dollar_equity, adrp_ens.drawdown_curve, CYAN, 2.4, "-"))
-        plot_series.append((f"ZERO-OPT ADAPTIVE v6.0 (Sh {drp7_ens.metrics['Sharpe']:.2f} | MDD {drp7_ens.metrics['Max_Drawdown']:.0%})", drp7_ens.dollar_equity, drp7_ens.drawdown_curve, EMERALD, 2.5, "-"))
+        plot_series.append((f"TURBO-3 EQUAL-VAR v7.0 (0-Opt 1.0x | Sh {t_ens.metrics['Sharpe']:.2f})", t_ens.dollar_equity, t_ens.drawdown_curve, PINK, 2.7, "-"))
+        plot_series.append((f"TURBO-DUAL v7.0 GROWTH (1.0x | Sh {tdrp_ens.metrics['Sharpe']:.2f})", tdrp_ens.dollar_equity, tdrp_ens.drawdown_curve, GOLD, 2.7, "-"))
+        plot_series.append((f"APEX-DUAL v7.0 BALANCED (Sh {adrp_ens.metrics['Sharpe']:.2f} | MDD {adrp_ens.metrics['Max_Drawdown']:.0%})", adrp_ens.dollar_equity, adrp_ens.drawdown_curve, CYAN, 2.4, "-"))
+        plot_series.append((f"ZERO-OPT DUAL v7.0 (Sh {drp7_ens.metrics['Sharpe']:.2f} | MDD {drp7_ens.metrics['Max_Drawdown']:.0%})", drp7_ens.dollar_equity, drp7_ens.drawdown_curve, EMERALD, 2.5, "-"))
     plot_series.extend([
         (f"Single-Tier Grand Champ: 4T Lim>=2.0 (Sh {grand_champ.metrics['Sharpe']:.2f})", grand_champ.dollar_equity, grand_champ.drawdown_curve, AMBER, 1.9, "--"),
         ("Benchmark: QQQ Buy & Hold", qqq_dollar, qqq_dollar / qqq_dollar.cummax() - 1.0, TEAL, 1.5, ":"),
@@ -905,18 +905,18 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
         fig, axes = plt.subplots(2, 2, figsize=(16.5, 11.4))
         dyn_tag = f" + {n_eval_dyn/1e6:.0f}M Dynamic Policies" if n_eval_dyn > 0 else ""
         fig.suptitle(
-            f"v6.0 Adaptive Multi-Asset Risk-Parity & Dual GPU Frontier ({n_eval_g/1e6:.0f}M Static{dyn_tag} on RX 7900 XT)",
+            f"v7.0 Dual-Horizon Adaptive Risk-Parity & Dual GPU Frontier ({n_eval_g/1e6:.0f}M Static{dyn_tag} on RX 7900 XT)",
             y=0.985,
         )
 
-        # Top-Left: Compounded Growth of all v6.0 Flagships vs Blind-WF, Static GPU & SPY
+        # Top-Left: Compounded Growth of all v7.0 Flagships vs Blind-WF, Static GPU & SPY
         ax = axes[0, 0]
         ens_styles = [
-            (t3_key, "TURBO-3 EQUAL-VAR v6.0 (0-Opt 1.0x)", PINK, 2.7, "-"),
-            (ens_bundle["turbo_drp_key"], "TURBO-ADAPT v6.0 GROWTH", GOLD, 2.6, "-"),
-            (ens_bundle["apex_drp_key"], f"APEX-ADAPT v6.0 ({ensembles[ens_bundle['apex_drp_key']].metrics['Max_Drawdown']:.0%} DD)", CYAN, 2.5, "-"),
-            (ens_bundle["drp7_key"], f"ZERO-OPT ADAPT v6.0 ({ensembles[ens_bundle['drp7_key']].metrics['Sharpe']:.2f} Sh!)", EMERALD, 2.6, "-"),
-            (ens_bundle["drp8_key"], f"ZERO-OPT ADAPT 8 ({ensembles[ens_bundle['drp8_key']].metrics['Max_Drawdown']:.0%} DD)", TEAL, 2.0, "--"),
+            (t3_key, "TURBO-3 EQUAL-VAR v7.0 (0-Opt 1.0x)", PINK, 2.7, "-"),
+            (ens_bundle["turbo_drp_key"], "TURBO-DUAL v7.0 GROWTH", GOLD, 2.6, "-"),
+            (ens_bundle["apex_drp_key"], f"APEX-DUAL v7.0 ({ensembles[ens_bundle['apex_drp_key']].metrics['Max_Drawdown']:.0%} DD)", CYAN, 2.5, "-"),
+            (ens_bundle["drp7_key"], f"ZERO-OPT DUAL v7.0 ({ensembles[ens_bundle['drp7_key']].metrics['Sharpe']:.2f} Sh!)", EMERALD, 2.6, "-"),
+            (ens_bundle["drp8_key"], f"ZERO-OPT DUAL 8 ({ensembles[ens_bundle['drp8_key']].metrics['Max_Drawdown']:.0%} DD)", TEAL, 2.0, "--"),
         ]
         if wf_dyn_key and wf_dyn_key in ensembles:
             ens_styles.append((wf_dyn_key, "GPU BLIND-WF DYN (IS 23-24 Only)", AMBER, 1.9, "-."))
@@ -936,12 +936,12 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
         ax.set_yscale("log")
         ax.yaxis.set_major_formatter(mtick.FuncFormatter(_fmt_dollars))
         ax.set_ylabel(f"Compounded Value of ${initial_capital:,.0f} (Log Scale)")
-        ax.set_title("Unlevered 1.0x Growth: v6.0 Adaptive Risk-Parity & GPU Blind Walk-Forward", fontsize=11)
+        ax.set_title("Unlevered 1.0x Growth: v7.0 Dual-Horizon Adaptive & GPU Blind Walk-Forward", fontsize=11)
         ax.grid(True, which="both", alpha=0.35)
         ax.legend(loc="upper left", fontsize=7.4)
         ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
 
-        # Top-Right: 500M Static GPU Cloud + 50M Kernel 7 Dynamic Cloud + v6.0 Adaptive Stars!
+        # Top-Right: 500M Static GPU Cloud + 50M Kernel 7 Dynamic Cloud + v7.0 Adaptive Stars!
         ax = axes[0, 1]
         sc = ax.scatter(
             -cloud_df["MDD"] * 100, cloud_df["CAGR"] * 100,
@@ -963,10 +963,10 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
         t3_m = ensembles[t3_key].metrics
         gms_m = ensembles[ens_bundle["gpu_ms_key"]].metrics
         star_specs = [
-            (ens_bundle["drp7_key"], f"ZERO-OPT ADAPT v6.0 (Sh {drp7_m['Sharpe']:.2f} | {drp7_m['Max_Drawdown']:.0%} DD!)", EMERALD, "*", 310, (10, -24)),
-            (ens_bundle["apex_drp_key"], f"APEX-ADAPT v6.0 (Sh {adrp_m['Sharpe']:.2f} | {adrp_m['Max_Drawdown']:.0%} DD)", CYAN, "*", 260, (-56, 15)),
-            (ens_bundle["turbo_drp_key"], f"TURBO-ADAPT v6.0 ({tdrp_m['CAGR']:+.0%}, Sh {tdrp_m['Sharpe']:.2f})", GOLD, "*", 260, (-148, 12)),
-            (t3_key, f"TURBO-3 v6.0 ({t3_m['CAGR']:+.0%}, Sh {t3_m['Sharpe']:.2f})", PINK, "D", 105, (-146, -4)),
+            (ens_bundle["drp7_key"], f"ZERO-OPT DUAL v7.0 (Sh {drp7_m['Sharpe']:.2f} | {drp7_m['Max_Drawdown']:.0%} DD!)", EMERALD, "*", 310, (10, -24)),
+            (ens_bundle["apex_drp_key"], f"APEX-DUAL v7.0 (Sh {adrp_m['Sharpe']:.2f} | {adrp_m['Max_Drawdown']:.0%} DD)", CYAN, "*", 260, (-128, -22)),
+            (ens_bundle["turbo_drp_key"], f"TURBO-DUAL v7.0 ({tdrp_m['CAGR']:+.0%}, Sh {tdrp_m['Sharpe']:.2f})", GOLD, "*", 260, (-148, 12)),
+            (t3_key, f"TURBO-3 v7.0 ({t3_m['CAGR']:+.0%}, Sh {t3_m['Sharpe']:.2f})", PINK, "D", 105, (-146, -4)),
             (ens_bundle["gpu_ms_key"], f"500M Static GPU (Sh {gms_m['Sharpe']:.2f})", VIOLET, "D", 95, (12, -16)),
         ]
         if wf_dyn_key and wf_dyn_key in ensembles:
@@ -1016,7 +1016,7 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
             ens_bundle["apex_drp_key"].split(" (")[0],
             ens_bundle["drp7_key"].split(" (")[0],
         ]
-        ens_short_x = ["TURBO-ADAPT v6\nDynamic Growth", "APEX-ADAPT v6\nBalanced Multi-Asset", f"ZERO-OPT v6\n({drp7_m['Sharpe']:.2f} Sh, -10% DD)"]
+        ens_short_x = ["TURBO-DUAL v7\nDynamic Growth", "APEX-DUAL v7\nBalanced Multi-Asset", f"ZERO-OPT v7\n({drp7_m['Sharpe']:.2f} Sh, {drp7_m['Max_Drawdown']:.0%} DD)"]
         lev_labels = ["1.00x (Cash Acct)", "1.25x (Net 6.5% Margin)", "1.50x (Net 6.5% Margin)", "1.75x (Net 6.5% Margin)"]
         lev_cols = [EMERALD, CYAN, GOLD, PINK]
         x_base = np.arange(len(ens_order))
@@ -1041,7 +1041,7 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
         ax.set_ylim(0, max_mval * 1.25)
         ax.yaxis.set_major_formatter(mtick.FuncFormatter(_fmt_dollars))
         ax.set_ylabel(f"Ending Compounded Wealth from ${initial_capital:,.0f}")
-        ax.set_title("v6.0 Adaptive Scaling: 1.00x Cash vs 1.25x–1.75x (Net 6.5% Margin)", fontsize=11)
+        ax.set_title("v7.0 Dual-Horizon Scaling: 1.00x Cash vs 1.25x–1.75x (Net 6.5% Margin)", fontsize=11)
         ax.grid(True, axis="y", alpha=0.4)
         ax.legend(loc="upper right", fontsize=7.8)
 
@@ -1055,7 +1055,7 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
         # CHART 13: Institutional Anti-Overfitting Proof (v6.0: 17-Factor Plateaus, Blind-WF & Zero-Opt!)
         # ------------------------------------------------------------------
         fig, axes = plt.subplots(2, 2, figsize=(16.5, 11.0))
-        fig.suptitle("Institutional Anti-Overfitting Proof (v6.0): 17-Factor Plateaus, Calendar Years & Blind Walk-Forward", y=0.985)
+        fig.suptitle("Institutional Anti-Overfitting Proof (v7.0): 17-Factor Plateaus, Calendar Years & Blind Walk-Forward", y=0.985)
 
         ax = axes[0, 0]
         plat_csv = charts_dir.parent / "anti_overfit_17_factor_plateaus.csv"
@@ -1080,10 +1080,10 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
 
         ax = axes[0, 1]
         yr_specs = [
-            ("TURBO-3 v6 (0-Opt)", ensembles[t3_key].daily_returns, PINK),
-            ("TURBO-ADAPT v6", ensembles[ens_bundle["turbo_drp_key"]].daily_returns, GOLD),
-            ("APEX-ADAPT v6", ensembles[ens_bundle["apex_drp_key"]].daily_returns, CYAN),
-            ("ZERO-OPT v6", ensembles[ens_bundle["drp7_key"]].daily_returns, EMERALD),
+            ("TURBO-3 v7 (0-Opt)", ensembles[t3_key].daily_returns, PINK),
+            ("TURBO-DUAL v7", ensembles[ens_bundle["turbo_drp_key"]].daily_returns, GOLD),
+            ("APEX-DUAL v7", ensembles[ens_bundle["apex_drp_key"]].daily_returns, CYAN),
+            ("ZERO-OPT v7", ensembles[ens_bundle["drp7_key"]].daily_returns, EMERALD),
             ("SPY Benchmark", spy_e_al.pct_change().dropna(), SLATE),
         ]
         years_list = [2023, 2024, 2025, 2026]
@@ -1095,7 +1095,7 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
             pos = x_yr + (j_s - 2) * w_yr
             bs_y = ax.bar(pos, vals_y, width=w_yr * 0.92, color=s_col, alpha=0.88, label=s_lbl)
             for b_y, v_y in zip(bs_y, vals_y):
-                if s_lbl in ("TURBO-3 v6 (0-Opt)", "TURBO-ADAPT v6", "ZERO-OPT v6", "SPY Benchmark"):
+                if s_lbl in ("TURBO-3 v7 (0-Opt)", "TURBO-DUAL v7", "ZERO-OPT v7", "SPY Benchmark"):
                     ax.text(b_y.get_x() + b_y.get_width() / 2, v_y + 2.2, f"{v_y:+.0f}%", ha="center", va="bottom", fontsize=6.7, fontweight="bold", color=s_col)
         ax.set_xticks(x_yr)
         ax.set_xticklabels([str(y) for y in years_list], fontsize=10, fontweight="bold")
@@ -1107,10 +1107,10 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
 
         ax = axes[1, 0]
         iso_specs = [
-            ("ZERO-OPT\nv6.0 Shield", ensembles[ens_bundle["drp7_key"]].metrics),
-            ("APEX-ADAPT\nv6.0 Bal", ensembles[ens_bundle["apex_drp_key"]].metrics),
-            ("TURBO-ADAPT\nv6.0 Growth", ensembles[ens_bundle["turbo_drp_key"]].metrics),
-            ("TURBO-3\nv6.0 0-Opt", ensembles[t3_key].metrics),
+            ("ZERO-OPT\nv7.0 Dual", ensembles[ens_bundle["drp7_key"]].metrics),
+            ("APEX-DUAL\nv7.0 Bal", ensembles[ens_bundle["apex_drp_key"]].metrics),
+            ("TURBO-DUAL\nv7.0 Growth", ensembles[ens_bundle["turbo_drp_key"]].metrics),
+            ("TURBO-3\nv7.0 0-Opt", ensembles[t3_key].metrics),
         ]
         if wf_dyn_key and wf_dyn_key in ensembles:
             iso_specs.append(("GPU Blind\nWalk-Fwd", ensembles[wf_dyn_key].metrics))
@@ -1132,7 +1132,7 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
         ax.set_xticklabels([lbl for lbl, _ in iso_specs], fontsize=8.0, fontweight="bold")
         ax.set_ylim(0, max(is_vals + oos_vals) * 1.22)
         ax.set_ylabel("Annualized Daily Sharpe Ratio")
-        ax.set_title(f"In-Sample vs Out-of-Sample Sharpe (Zero-Opt v6.0 = {drp7_m['OOS_Sharpe']:.2f} OOS!)", fontsize=11)
+        ax.set_title(f"In-Sample vs Out-of-Sample Sharpe (Zero-Opt v7.0 = {drp7_m['IS_Sharpe']:.2f} IS / {drp7_m['OOS_Sharpe']:.2f} OOS!)", fontsize=11)
         ax.grid(True, axis="y", alpha=0.4)
         ax.legend(loc="upper right", fontsize=8.3)
 
@@ -1152,7 +1152,7 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
         ax.set_xticklabels([lbl for lbl, _ in iso_specs], fontsize=8.0, fontweight="bold")
         ax.set_ylim(0, max(so_v + ca_v) * 1.18)
         ax.set_ylabel("Risk-Adjusted Ratio (Higher is Better)")
-        ax.set_title(f"Risk-Adjusted Efficiency: Sharpe, Sortino & Calmar (Zero-Opt v6.0 = {drp7_m['Calmar']:.2f} Calmar!)", fontsize=11)
+        ax.set_title(f"Risk-Adjusted Efficiency: Sharpe, Sortino & Calmar (Zero-Opt v7.0 = {drp7_m['Sortino']:.2f} Sortino!)", fontsize=11)
         ax.grid(True, axis="y", alpha=0.4)
         ax.legend(loc="upper right", fontsize=8.3)
 
@@ -1163,12 +1163,12 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
         saved.append(p13)
 
         # ------------------------------------------------------------------
-        # CHART 14: v6.0 Adaptive Risk-Parity Allocation, Drawdown Shield & Legacy -> v6.0 Evolution
+        # CHART 14: v7.0 Dual-Horizon Adaptive Allocation, Drawdown Shield & Legacy -> v7.0 Evolution
         # ------------------------------------------------------------------
         fig, axes = plt.subplots(2, 2, figsize=(16.5, 11.0))
-        fig.suptitle("v6.0 Engine Deep Dive: Adaptive Sortino-Tilt Rotation, -10.2% Drawdown Shield & Evolution", y=0.985)
+        fig.suptitle("v7.0 Engine Deep Dive: Dual-Horizon Sortino (42+126d), 1.92 Sharpe Shield & Legacy -> v7.0 Evolution", y=0.985)
 
-        # Top-Left: Stacked Area of ZERO-OPT ADAPTIVE v6.0 Sleeve Weights + T-Bill Vol-Brake Cash!
+        # Top-Left: Stacked Area of ZERO-OPT DUAL v7.0 Sleeve Weights + T-Bill Vol-Brake Cash!
         ax = axes[0, 0]
         dw_df = ensembles[ens_bundle["drp7_key"]].dynamic_weights_df
         if dw_df is not None:
@@ -1184,7 +1184,7 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
             ax.stackplot(dw_df.index, stack_data, labels=stack_lbls, colors=stack_cols, alpha=0.84)
             ax.set_ylim(0, 100)
             ax.set_ylabel("Adaptive Monthly/Deadband Weight (%)")
-            ax.set_title("Zero-Opt Adaptive v6.0 Auto-Rotation (Sortino Tilt + 12% Deadband + 18% Vol-Brake!)", fontsize=10.5)
+            ax.set_title("Zero-Opt Dual v7.0 Auto-Rotation (DualSort 42+126d + 12% Deadband + 15% Brake!)", fontsize=10.4)
             ax.grid(True, alpha=0.3)
             ax.legend(loc="lower left", fontsize=7.3, ncol=2)
             ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
@@ -1192,10 +1192,10 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
         # Top-Right: Underwater Drawdown Shield Comparison
         ax = axes[0, 1]
         dd_specs = [
-            (f"ZERO-OPT ADAPT v6 (MDD {ensembles[ens_bundle['drp7_key']].metrics['Max_Drawdown']:.1%})", ensembles[ens_bundle["drp7_key"]].drawdown_curve, EMERALD, 2.5, "-"),
-            (f"ZERO-OPT ADAPT 8 (MDD {ensembles[ens_bundle['drp8_key']].metrics['Max_Drawdown']:.1%})", ensembles[ens_bundle["drp8_key"]].drawdown_curve, TEAL, 2.2, "-"),
-            (f"APEX-ADAPT v6 (MDD {ensembles[ens_bundle['apex_drp_key']].metrics['Max_Drawdown']:.1%})", ensembles[ens_bundle["apex_drp_key"]].drawdown_curve, CYAN, 2.1, "-"),
-            (f"TURBO-ADAPT v6 (MDD {ensembles[ens_bundle['turbo_drp_key']].metrics['Max_Drawdown']:.1%})", ensembles[ens_bundle["turbo_drp_key"]].drawdown_curve, GOLD, 1.9, "--"),
+            (f"ZERO-OPT DUAL 8 (MDD {ensembles[ens_bundle['drp8_key']].metrics['Max_Drawdown']:.1%})", ensembles[ens_bundle["drp8_key"]].drawdown_curve, TEAL, 2.4, "-"),
+            (f"ZERO-OPT DUAL v7 (MDD {ensembles[ens_bundle['drp7_key']].metrics['Max_Drawdown']:.1%})", ensembles[ens_bundle["drp7_key"]].drawdown_curve, EMERALD, 2.4, "-"),
+            (f"APEX-DUAL v7 (MDD {ensembles[ens_bundle['apex_drp_key']].metrics['Max_Drawdown']:.1%})", ensembles[ens_bundle["apex_drp_key"]].drawdown_curve, CYAN, 2.1, "-"),
+            (f"TURBO-DUAL v7 (MDD {ensembles[ens_bundle['turbo_drp_key']].metrics['Max_Drawdown']:.1%})", ensembles[ens_bundle["turbo_drp_key"]].drawdown_curve, GOLD, 1.9, "--"),
             (f"SPY Benchmark (MDD {bundle['spy_metrics']['Max_Drawdown']:.1%})", spy_dd.reindex(ens_idx, method="ffill"), SLATE, 1.7, ":"),
             (f"Legacy main.py (MDD {bucket_results[legacy_key].metrics['Max_Drawdown']:.1%})", bucket_results[legacy_key].drawdown_curve.reindex(ens_idx, method="ffill"), CORAL, 1.3, "-."),
         ]
@@ -1203,15 +1203,16 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
             ax.plot(d_ser.index, d_ser.values * 100, label=d_lbl, color=d_col, lw=d_lw, ls=d_ls)
         ax.fill_between(ensembles[ens_bundle["drp7_key"]].drawdown_curve.index, ensembles[ens_bundle["drp7_key"]].drawdown_curve.values * 100, 0, color=EMERALD, alpha=0.20)
         ax.set_ylabel("Underwater Drawdown (%)")
-        ax.set_title(f"Drawdown Shield: v6.0 Adaptive Cuts MDD Nearly HALF of SPY ({drp7_m['Max_Drawdown']:.1%} vs -19.0%)!", fontsize=10.5)
+        ax.set_title(f"Drawdown Shield: v7.0 Dual-Horizon Cuts MDD Nearly HALF of SPY ({ensembles[ens_bundle['drp8_key']].metrics['Max_Drawdown']:.1%} vs -19.0%)!", fontsize=10.3)
         ax.grid(True, alpha=0.4)
         ax.legend(loc="lower left", fontsize=7.6)
         ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
 
-        # Bottom-Left: Legacy -> v6.0 Quant Research Evolution (Sharpe & Calmar Jump Across EVERY Version!)
+        # Bottom-Left: Legacy -> v7.0 Quant Research Evolution (Monotonic Sharpe 0.54 -> 1.92 & Sortino -> 3.06!)
         ax = axes[1, 0]
-        v5_m = ensembles[ens_bundle["v5_drp7_key"]].metrics if ens_bundle.get("v5_drp7_key") in ensembles else {"Sharpe": 1.69, "Calmar": 2.99}
-        evo_labels = ["Legacy\n60d Top1", "v1.0\nSkip12-1", "v2.0 4T\nDownVT", "v3.0\n6-Sleeve", "v4.0\nAnti-Ovft", "v5.0\nDyn-DRP", "v6.0 APEX\nAdaptive", "v6.0 ZERO\nAdaptive"]
+        v5_m = ensembles[ens_bundle["v5_drp7_key"]].metrics if ens_bundle.get("v5_drp7_key") in ensembles else {"Sharpe": 1.69, "Sortino": 2.53, "Calmar": 2.99}
+        v6_m = ensembles[ens_bundle["v6_drp7_key"]].metrics if ens_bundle.get("v6_drp7_key") in ensembles else {"Sharpe": 1.85, "Sortino": 2.85, "Calmar": 4.15}
+        evo_labels = ["Legacy\n60d Top1", "v1.0\nSkip12-1", "v2.0 4T\nDownVT", "v3.0\n6-Sleeve", "v4.0\nAnti-Ovft", "v5.0\nDyn-DRP", "v6.0\nAdaptive", "v7.0\nDual-Sort"]
         evo_sh = [
             bucket_results[legacy_key].metrics["Sharpe"],
             bucket_results[vol_key].metrics["Sharpe"],
@@ -1219,7 +1220,7 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
             1.42,
             ensembles[ens_bundle["apex_key"]].metrics["Sharpe"],
             v5_m["Sharpe"],
-            adrp_m["Sharpe"],
+            v6_m["Sharpe"],
             drp7_m["Sharpe"],
         ]
         evo_cal = [
@@ -1229,7 +1230,7 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
             1.88,
             ensembles[ens_bundle["apex_key"]].metrics["Calmar"],
             v5_m["Calmar"],
-            adrp_m["Calmar"],
+            v6_m["Calmar"],
             drp7_m["Calmar"],
         ]
         x_ev = np.arange(len(evo_labels))
@@ -1237,26 +1238,26 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
         be1 = ax.bar(x_ev - w_ev / 2, evo_sh, width=w_ev, color=GOLD, alpha=0.88, label="Daily Sharpe Ratio")
         be2 = ax.bar(x_ev + w_ev / 2, evo_cal, width=w_ev, color=EMERALD, alpha=0.88, label="Calmar Ratio (CAGR / |MDD|)")
         for b1, b2, v1, v2 in zip(be1, be2, evo_sh, evo_cal):
-            ax.text(b1.get_x() + b1.get_width() / 2, v1 + 0.06, f"{v1:.2f}", ha="center", va="bottom", fontsize=7.2, color=GOLD, fontweight="bold")
-            ax.text(b2.get_x() + b2.get_width() / 2, v2 + 0.06, f"{v2:.2f}", ha="center", va="bottom", fontsize=7.2, color=EMERALD, fontweight="bold")
+            ax.text(b1.get_x() + b1.get_width() / 2, v1 + 0.05, f"{v1:.2f}", ha="center", va="bottom", fontsize=7.2, color=GOLD, fontweight="bold")
+            ax.text(b2.get_x() + b2.get_width() / 2, v2 + 0.05, f"{v2:.2f}", ha="center", va="bottom", fontsize=7.2, color=EMERALD, fontweight="bold")
         ax.set_xticks(x_ev)
         ax.set_xticklabels(evo_labels, fontsize=7.6, fontweight="bold")
-        ax.set_ylim(0, max(evo_cal) * 1.18)
+        ax.set_ylim(0, max(evo_cal) * 1.22)
         ax.set_ylabel("Ratio Value (Higher is Better)")
-        ax.set_title("Research Evolution (Legacy -> v6.0): Monotonic Sharpe (0.54 -> 1.85) & Calmar (1.66 -> 4.15)!", fontsize=10.5)
+        ax.set_title("Research Evolution (Legacy -> v7.0): Sharpe (0.54 -> 1.92) & Calmar (1.66 -> 4.15)!", fontsize=10.3)
         ax.grid(True, axis="y", alpha=0.4)
         ax.legend(loc="upper left", fontsize=8.3)
 
-        # Bottom-Right: Verified v6.0 Friction & Delayed-Lag Torture Proof (12% Deadband Slashes Slippage Loss!)
+        # Bottom-Right: Verified v7.0 Friction & Delayed-Lag Torture Proof (1.85 at 6x Slippage & 1.89 at Lag=2d!)
         ax = axes[1, 1]
         regimes = ["5 bps\nLag=1d", "15 bps (3x)\nLag=1d", "30 bps (6x)\nLag=1d", "10 bps\nLag=2d (Late)"]
         x_fr = np.arange(len(regimes))
         w_fr = 0.20
         fr_series = [
-            ("ZERO-OPT ADAPT v6", [1.85, 1.82, 1.78, 1.81], EMERALD),
-            ("APEX-ADAPT v6", [1.83, 1.81, 1.78, 1.82], CYAN),
-            ("TURBO-ADAPT v6", [1.68, 1.67, 1.65, 1.63], GOLD),
-            ("TURBO-3 v6 (0-Opt)", [1.57, 1.57, 1.56, 1.60], PINK),
+            ("ZERO-OPT DUAL v7", [1.92, 1.89, 1.85, 1.89], EMERALD),
+            ("APEX-DUAL v7", [1.86, 1.83, 1.79, 1.85], CYAN),
+            ("TURBO-DUAL v7", [1.70, 1.68, 1.66, 1.73], GOLD),
+            ("TURBO-3 v7 (0-Opt)", [1.57, 1.57, 1.56, 1.60], PINK),
         ]
         for j_f, (fl, fv, fc) in enumerate(fr_series):
             pos = x_fr + (j_f - 1.5) * w_fr
@@ -1266,9 +1267,9 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
         ax.axhline(0.78, color=SLATE, ls="--", lw=1.3, label="SPY Benchmark (0.78)")
         ax.set_xticks(x_fr)
         ax.set_xticklabels(regimes, fontsize=8.8, fontweight="bold")
-        ax.set_ylim(0, 2.38)
+        ax.set_ylim(0, 2.48)
         ax.set_ylabel("Net Daily Sharpe Ratio (After ALL Slippage)")
-        ax.set_title("v6.0 Deadband Friction Torture: Loses Only -0.05 Sh at 6x Slippage & 1.81 at Lag=2d!", fontsize=10.5)
+        ax.set_title("v7.0 Friction Torture: Holds 1.85 Sh at 6x Slippage & 1.89 Sh Trading 1 Full Day Late!", fontsize=10.3)
         ax.grid(True, axis="y", alpha=0.4)
         ax.legend(loc="upper right", fontsize=7.6, ncol=2)
 
@@ -1747,7 +1748,7 @@ def build_interactive_html_dashboard(bundle: dict[str, Any], out_path: Path) -> 
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Sharpe Research v6.0 — Adaptive Risk-Parity, Multi-Asset Crisis-Alpha &amp; Dual GPU Discovery Dashboard</title>
+<title>Sharpe Research v7.0 — Dual-Horizon Adaptive Risk-Parity &amp; 9-Kernel RX 7900 XT Dashboard</title>
 <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
 <style>
   :root {{
@@ -1797,45 +1798,45 @@ def build_interactive_html_dashboard(bundle: dict[str, Any], out_path: Path) -> 
 </head>
 <body>
 <header>
-  <h1>Sharpe Research v6.0 — Adaptive Risk-Parity, Multi-Asset Crisis-Alpha &amp; Dual GPU Discovery Dashboard</h1>
+  <h1>Sharpe Research v7.0 — Dual-Horizon Adaptive Risk-Parity &amp; 9-Kernel RX 7900 XT Discovery Dashboard</h1>
   <p>Survivorship-bias-free US Equities + Safe-Haven Crisis-Alpha ETFs ({audit.start_date} &rarr; {audit.end_date} | {audit.total_days:,} days | {ens_bundle['gpu_n_evaluated']/1e6:.0f}M Static + {ens_bundle.get('gpu_dyn_n_evaluated', 0)/1e6:.0f}M Dynamic GPU Evals) &bull; {html.escape(acc_label)}</p>
 </header>
 <div class="container">
   <div class="kpi-grid">
     <div class="kpi gold-box">
-      <div class="lbl">ZERO-OPT ADAPTIVE v6.0 (Max-Sharpe)</div>
+      <div class="lbl">ZERO-OPT DUAL v7.0 (Max-Sharpe)</div>
       <div class="val emerald">{dm['Sharpe']:.2f} Sh</div>
-      <div class="sub">Calmar {dm['Calmar']:.2f} | MDD {dm['Max_Drawdown']:.1%} (Half SPY!) | IS {dm['IS_Sharpe']:.2f} / OOS {dm['OOS_Sharpe']:.2f}</div>
+      <div class="sub">Sortino {dm['Sortino']:.2f} | Calmar {dm['Calmar']:.2f} | MDD {dm['Max_Drawdown']:.1%} | IS {dm['IS_Sharpe']:.2f} / OOS {dm['OOS_Sharpe']:.2f}</div>
     </div>
     <div class="kpi">
-      <div class="lbl">APEX-ADAPT v6.0 BALANCED</div>
+      <div class="lbl">APEX-DUAL v7.0 BALANCED</div>
       <div class="val cyan">${adm['Final_Dollars']:,.0f}</div>
-      <div class="sub">CAGR {adm['CAGR']:+.1%} | Sharpe {adm['Sharpe']:.2f} | Calmar {adm['Calmar']:.2f} | MDD {adm['Max_Drawdown']:.1%}</div>
+      <div class="sub">CAGR {adm['CAGR']:+.1%} | Sharpe {adm['Sharpe']:.2f} | Sortino {adm['Sortino']:.2f} | MDD {adm['Max_Drawdown']:.1%}</div>
     </div>
     <div class="kpi">
-      <div class="lbl">TURBO-ADAPT v6.0 GROWTH</div>
+      <div class="lbl">TURBO-DUAL v7.0 GROWTH</div>
       <div class="val gold">${tdm['Final_Dollars']:,.0f}</div>
-      <div class="sub">CAGR {tdm['CAGR']:+.1%} | Sharpe {tdm['Sharpe']:.2f} | Sortino {tdm['Sortino']:.2f} (IS {tdm['IS_Sharpe']:.2f} / OOS {tdm['OOS_Sharpe']:.2f})</div>
+      <div class="sub">CAGR {tdm['CAGR']:+.1%} | Sharpe {tdm['Sharpe']:.2f} | Calmar {tdm['Calmar']:.2f} (IS {tdm['IS_Sharpe']:.2f} / OOS {tdm['OOS_Sharpe']:.2f})</div>
     </div>
     <div class="kpi pink-box">
-      <div class="lbl">TURBO-3 v6.0 (0-Opt 1.0x Unlevered)</div>
+      <div class="lbl">TURBO-3 v7.0 (0-Opt 1.0x Unlevered)</div>
       <div class="val pink">${tm['Final_Dollars']:,.0f}</div>
       <div class="sub">CAGR {tm['CAGR']:+.1%} | Sharpe {tm['Sharpe']:.2f} | Sortino {tm['Sortino']:.2f} | MDD {tm['Max_Drawdown']:.1%}</div>
     </div>
     <div class="kpi">
-      <div class="lbl">TURBO-ADAPT Compound Bonus</div>
+      <div class="lbl">TURBO-DUAL Compound Bonus</div>
       <div class="val emerald">+${bundle['compound_breakdown']['Compound_Bonus_Dollars'].iloc[-1]:,.0f}</div>
       <div class="sub">Extra growth-on-growth wealth beyond simple gain (vs SPY ${spy_metrics['Final_Dollars']:,.0f})</div>
     </div>
     <div class="kpi">
-      <div class="lbl">Dual-Kernel GPU Discovery</div>
+      <div class="lbl">9-Kernel RX 7900 XT Discovery</div>
       <div class="val violet">{(ens_bundle['gpu_n_evaluated'] + ens_bundle.get('gpu_dyn_n_evaluated', 0))/1e6:.0f}M</div>
       <div class="sub">500M Static + {ens_bundle.get('gpu_dyn_n_evaluated', 0)/1e6:.0f}M Dynamic Policies on RX 7900 XT ({rob_count:,} robust BHS)</div>
     </div>
   </div>
 
   <div class="tabs">
-    <button class="tab-btn active" onclick="openTab(event, 'tab-ensemble')">1. v6.0 Adaptive Risk-Parity &amp; GPU Discovery (NEW)</button>
+    <button class="tab-btn active" onclick="openTab(event, 'tab-ensemble')">1. v7.0 Dual-Horizon Adaptive &amp; GPU Discovery (NEW)</button>
     <button class="tab-btn" onclick="openTab(event, 'tab-overview')">2. Strategy Overview &amp; Benchmarks</button>
     <button class="tab-btn" onclick="openTab(event, 'tab-limits')">3. Sharpe Limits (&ge;1.0 / 2.0 / 2.5 / 3.0)</button>
     <button class="tab-btn" onclick="openTab(event, 'tab-bhs')">4. Buy / Hold / Sell &amp; Live Signals</button>

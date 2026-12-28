@@ -266,6 +266,36 @@ class TestQuantEngineIntegrity(unittest.TestCase):
                     expected = idx_v[np.argsort(scores[idx_v])[::-1][:K]]
                     np.testing.assert_array_equal(oi[b, t, : len(expected)], expected)
 
+    def test_v7_dual_sortino_zero_lookahead_and_kernel9_exotic(self) -> None:
+        """Verify v7.0 Dual-Horizon Sortino (42d+126d) + TotalVol20 has zero lookahead and Kernel 9 produces valid finite scores."""
+        from accelerator import gpu_exotic_alpha_factor
+
+        rng = np.random.default_rng(91)
+        dates = pd.bdate_range("2023-01-02", periods=360)
+        ret_df = pd.DataFrame(rng.normal(0.0012, 0.013, size=(360, 6)), index=dates, columns=list("ABCDEF"))
+        cash_df = pd.DataFrame(0.05, index=dates, columns=ret_df.columns)
+        ret_shock = ret_df.copy()
+        ret_shock.iloc[241:] = -0.25
+
+        r1, c1, w1 = run_dynamic_downside_risk_parity(
+            ret_df, cash_df, lookback=20, power=1.5, rebal_days=21, slippage_bps=5.0,
+            sortino_power=1.0, deadband=0.12, port_vol_target=0.15, risk_mode="total", dual_sortino=True,
+        )
+        r2, _, _ = run_dynamic_downside_risk_parity(
+            ret_shock, cash_df, lookback=20, power=1.5, rebal_days=21, slippage_bps=5.0,
+            sortino_power=1.0, deadband=0.12, port_vol_target=0.15, risk_mode="total", dual_sortino=True,
+        )
+        np.testing.assert_allclose(r1.iloc[:241].values, r2.iloc[:241].values, rtol=0.0, atol=1e-12)
+        self.assertTrue((w1.sum(axis=1) <= 1.0001).all())
+
+        # Kernel 9 exotic factor sanity check on RX 7900 XT (if GPU present)
+        cl = (100.0 * np.cumprod(1.0 + ret_df.values, axis=0)).astype(np.float32)
+        spy = rng.normal(0.0004, 0.01, size=360).astype(np.float32)
+        for mode in ("omega", "martin", "downside_beta_shield", "bab_idio_alpha", "convexity_beta", "spy_beat_persist"):
+            out = gpu_exotic_alpha_factor(cl, ret_df.values, spy, lookback=126, skip_days=10, mode=mode)
+            if out is not None:
+                self.assertTrue(np.isfinite(out[-1]).all(), f"Kernel 9 mode={mode} produced NaN/Inf on valid data")
+
 
 if __name__ == "__main__":
     unittest.main()

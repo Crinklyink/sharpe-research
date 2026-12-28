@@ -1436,6 +1436,194 @@ __kernel void gpu_factor_fusion_topk(
         out_vol[out_base + k]  = top_v[k];
     }
 }
+
+// ---------------------------------------------------------------------------
+// KERNEL 9: Exotic Non-Momentum / Asymmetric-Beta / Low-Beta / Martin-Ratio
+//           Orthogonal Alpha Factory on GPU (1 thread = 1 ticker across all days!)
+//   mode 0 = Omega Ratio (Non-Gaussian Gain-to-Pain Ratio: sum(ex+) / sum(ex-))
+//   mode 1 = Martin Ratio (Annualized Return / Ulcer Index — shallow/brief DD!)
+//   mode 2 = Downside-Beta Shield (Sharpe / max(0.30, Downside_Beta on SPY<0 days!))
+//   mode 3 = Betting-Against-Beta (BAB) IdioAlpha (IdioAlpha / max(0.40, 0.5 + Beta))
+//   mode 4 = Convexity Alpha ((Beta_Up - Beta_Down) * max(0, Sharpe))
+//   mode 5 = Rolling 21d SPY-Beat Persistence (frac_21d_outperf_SPY * Sharpe)
+// ---------------------------------------------------------------------------
+__kernel void rolling_exotic_alpha_factors_gpu(
+    __global const float* closes,      // [n_days * n_cols]
+    __global const float* rets,        // [n_days * n_cols]
+    __global const float* spy_rets,    // [n_days]
+    const int n_days,
+    const int n_cols,
+    const int lookback,
+    const int skip_days,
+    const int min_periods,
+    const float daily_rf,
+    const int mode,
+    __global float* out                // [n_days * n_cols]
+) {
+    int c = get_global_id(0);
+    if (c >= n_cols) return;
+
+    for (int t = 0; t < n_days; ++t) {
+        int end_t = t - skip_days;
+        int start_t = end_t - lookback + 1;
+        if (start_t < 0) {
+            out[t * n_cols + c] = NAN;
+            continue;
+        }
+
+        if (mode == 0) {
+            // Omega Ratio (Non-Gaussian full-distribution gain-to-pain ratio)
+            int cnt = 0;
+            double gains = 0.0, losses = 0.0;
+            for (int k = start_t; k <= end_t; ++k) {
+                float r = rets[k * n_cols + c];
+                if (!isnan(r)) {
+                    double ex = (double)r - (double)daily_rf;
+                    if (ex > 0.0) gains += ex;
+                    else losses -= ex;
+                    cnt++;
+                }
+            }
+            if (cnt < min_periods || losses < 1e-8) { out[t * n_cols + c] = NAN; continue; }
+            double om = gains / losses;
+            if (om > 8.0) om = 8.0;
+            out[t * n_cols + c] = (float)om;
+        } else if (mode == 1) {
+            // Martin Ratio: CAGR / Ulcer Index (RMS underwater drawdown!)
+            int cnt = 0;
+            double first_p = -1.0, last_p = -1.0, peak_p = 0.0, dd_sq = 0.0;
+            for (int k = start_t; k <= end_t; ++k) {
+                float p = closes[k * n_cols + c];
+                if (!isnan(p) && p > 0.0f) {
+                    double pd = (double)p;
+                    if (first_p < 0.0) first_p = pd;
+                    last_p = pd;
+                    if (pd > peak_p) peak_p = pd;
+                    double dd = pd / peak_p - 1.0;
+                    dd_sq += dd * dd;
+                    cnt++;
+                }
+            }
+            if (cnt < min_periods || first_p <= 0.0 || last_p <= 0.0) { out[t * n_cols + c] = NAN; continue; }
+            double cagr = pow(last_p / first_p, 252.0 / (double)cnt) - 1.0;
+            double ulcer = sqrt(dd_sq / (double)cnt);
+            if (ulcer < 0.03) ulcer = 0.03;
+            double mr = cagr / ulcer;
+            if (mr > 15.0) mr = 15.0;
+            if (mr < -10.0) mr = -10.0;
+            out[t * n_cols + c] = (float)mr;
+        } else if (mode == 2 || mode == 4) {
+            // Asymmetric Upside/Downside Beta vs SPY (Ang, Chen & Xing 2006)
+            int cnt = 0, n_dn = 0, n_up = 0;
+            double s_ex = 0.0, s_ex2 = 0.0;
+            double dm = 0.0, di = 0.0, dmm = 0.0, dmi = 0.0;
+            double um = 0.0, ui = 0.0, umm = 0.0, umi = 0.0;
+            for (int k = start_t; k <= end_t; ++k) {
+                float ri = rets[k * n_cols + c];
+                float rm = spy_rets[k];
+                if (!isnan(ri) && !isnan(rm)) {
+                    double rd = (double)ri, md = (double)rm;
+                    double ex = rd - (double)daily_rf;
+                    s_ex += ex; s_ex2 += ex * ex; cnt++;
+                    if (md < 0.0) {
+                        dm += md; di += rd; dmm += md * md; dmi += md * rd; n_dn++;
+                    } else if (md > 0.0) {
+                        um += md; ui += rd; umm += md * md; umi += md * rd; n_up++;
+                    }
+                }
+            }
+            if (cnt < min_periods || n_dn < 20 || n_up < 20) { out[t * n_cols + c] = NAN; continue; }
+            double m_ex = s_ex / (double)cnt;
+            double v_ex = (s_ex2 - (double)cnt * m_ex * m_ex) / (double)(cnt - 1);
+            if (v_ex <= 1e-18) { out[t * n_cols + c] = NAN; continue; }
+            double sh = (m_ex / sqrt(v_ex)) * 15.874507866387544;
+
+            double v_dn = dmm - (dm * dm) / (double)n_dn;
+            double b_dn = (v_dn > 1e-12) ? ((dmi - (dm * di) / (double)n_dn) / v_dn) : 1.0;
+            if (b_dn < -0.5) b_dn = -0.5;
+            if (b_dn > 3.0) b_dn = 3.0;
+
+            if (mode == 2) {
+                // Downside-Beta Shield: high Sharpe & refuses to fall when SPY drops!
+                double denom = (b_dn < 0.30) ? 0.30 : b_dn;
+                out[t * n_cols + c] = (float)(sh / denom);
+            } else {
+                double v_up = umm - (um * um) / (double)n_up;
+                double b_up = (v_up > 1e-12) ? ((umi - (um * ui) / (double)n_up) / v_up) : 1.0;
+                if (b_up < -0.5) b_up = -0.5;
+                if (b_up > 3.5) b_up = 3.5;
+                double asym = (b_up - b_dn);
+                if (asym < -2.0) asym = -2.0;
+                if (asym > 2.5) asym = 2.5;
+                out[t * n_cols + c] = (sh > 0.0) ? (float)((1.0 + 0.65 * asym) * sh) : (float)sh;
+            }
+        } else if (mode == 3) {
+            // Betting-Against-Beta (BAB) Idiosyncratic Alpha (Frazzini & Pedersen 2014)
+            int cnt = 0;
+            double sm = 0.0, si = 0.0, smm = 0.0, smi = 0.0;
+            for (int k = start_t; k <= end_t; ++k) {
+                float ri = rets[k * n_cols + c];
+                float rm = spy_rets[k];
+                if (!isnan(ri) && !isnan(rm)) {
+                    double ex_i = (double)ri - (double)daily_rf;
+                    double ex_m = (double)rm - (double)daily_rf;
+                    sm += ex_m; si += ex_i; smm += ex_m * ex_m; smi += ex_m * ex_i; cnt++;
+                }
+            }
+            if (cnt < min_periods) { out[t * n_cols + c] = NAN; continue; }
+            double n = (double)cnt;
+            double vm = smm - (sm * sm) / n;
+            double beta = (vm > 1e-12) ? ((smi - (sm * si) / n) / vm) : 1.0;
+            if (beta < -0.5) beta = -0.5;
+            if (beta > 3.0) beta = 3.0;
+            double sa = 0.0, sa2 = 0.0;
+            for (int k = start_t; k <= end_t; ++k) {
+                float ri = rets[k * n_cols + c];
+                float rm = spy_rets[k];
+                if (!isnan(ri) && !isnan(rm)) {
+                    double alpha = ((double)ri - (double)daily_rf) - beta * ((double)rm - (double)daily_rf);
+                    sa += alpha; sa2 += alpha * alpha;
+                }
+            }
+            double ma = sa / n;
+            double va = (sa2 - n * ma * ma) / (n - 1.0);
+            if (va <= 1e-16) { out[t * n_cols + c] = NAN; continue; }
+            double idio_sh = (ma / sqrt(va)) * 15.874507866387544;
+            double bab_den = 0.50 + beta;
+            if (bab_den < 0.40) bab_den = 0.40;
+            out[t * n_cols + c] = (float)(idio_sh / bab_den);
+        } else {
+            // Mode 5: Rolling 21d SPY-Beat Persistence x Sharpe
+            int cnt = 0, wins21 = 0, tot21 = 0;
+            double s_ex = 0.0, s_ex2 = 0.0;
+            for (int k = start_t; k <= end_t; ++k) {
+                float ri = rets[k * n_cols + c];
+                if (!isnan(ri)) {
+                    double ex = (double)ri - (double)daily_rf;
+                    s_ex += ex; s_ex2 += ex * ex; cnt++;
+                }
+                if ((k - start_t) >= 21 && ((k - start_t) % 5 == 0)) {
+                    float p1 = closes[k * n_cols + c];
+                    float p0 = closes[(k - 21) * n_cols + c];
+                    if (!isnan(p1) && !isnan(p0) && p0 > 0.0f) {
+                        double stock_r21 = (double)p1 / (double)p0 - 1.0;
+                        double spy_eq = 1.0;
+                        for (int q = k - 20; q <= k; ++q) spy_eq *= (1.0 + (double)spy_rets[q]);
+                        if (stock_r21 > (spy_eq - 1.0)) wins21++;
+                        tot21++;
+                    }
+                }
+            }
+            if (cnt < min_periods || tot21 < 5) { out[t * n_cols + c] = NAN; continue; }
+            double m_ex = s_ex / (double)cnt;
+            double v_ex = (s_ex2 - (double)cnt * m_ex * m_ex) / (double)(cnt - 1);
+            if (v_ex <= 1e-18) { out[t * n_cols + c] = NAN; continue; }
+            double sh = (m_ex / sqrt(v_ex)) * 15.874507866387544;
+            double frac = (double)wins21 / (double)tot21;
+            out[t * n_cols + c] = (float)(sh * (0.4 + 1.2 * frac));
+        }
+    }
+}
 """
 
 
@@ -1468,6 +1656,7 @@ def _init_opencl() -> Optional[AcceleratorInfo]:
         _OPENCL_KERNELS_CACHE["alpha"] = cl.Kernel(_OPENCL_PRG, "rolling_alpha_factors_gpu")
         _OPENCL_KERNELS_CACHE["mega_dyn"] = cl.Kernel(_OPENCL_PRG, "mega_dynamic_allocator_search_gpu")
         _OPENCL_KERNELS_CACHE["fusion_topk"] = cl.Kernel(_OPENCL_PRG, "gpu_factor_fusion_topk")
+        _OPENCL_KERNELS_CACHE["exotic"] = cl.Kernel(_OPENCL_PRG, "rolling_exotic_alpha_factors_gpu")
         vram_gb = round(dev.global_mem_size / 1e9, 2)
         _OPENCL_INFO = AcceleratorInfo(
             backend="opencl_gpu",
@@ -2203,3 +2392,58 @@ def gpu_factor_fusion_topk_tables(
     cl.enqueue_copy(_OPENCL_QUEUE, out_gate, b_og)
     cl.enqueue_copy(_OPENCL_QUEUE, out_vol, b_ov).wait()
     return out_idx, out_gate, out_vol, (time.time() - t0)
+
+
+def gpu_exotic_alpha_factor(
+    closes_mat: np.ndarray,
+    rets_mat: np.ndarray,
+    spy_rets_arr: np.ndarray,
+    lookback: int = 231,
+    skip_days: int = 21,
+    min_periods: Optional[int] = None,
+    daily_rf: float = 0.0001727,
+    mode: str = "downside_beta_shield",
+) -> Optional[np.ndarray]:
+    """
+    Compute exotic non-momentum / asymmetric-beta / low-beta / Martin / Omega orthogonal
+    alpha factors across ALL tickers simultaneously on RX 7900 XT GPU (Kernel 9):
+      - "omega":                Non-Gaussian gain-to-pain ratio
+      - "martin":               CAGR / Ulcer Index (shallow & brief drawdowns)
+      - "downside_beta_shield": Sharpe / max(0.30, Downside_Beta on SPY<0 days)
+      - "bab_idio_alpha":       Betting-Against-Beta (Frazzini-Pedersen) Idiosyncratic Alpha
+      - "convexity_beta":       Upside-minus-Downside Beta asymmetry x Sharpe
+      - "spy_beat_persist":     Rolling 21d SPY-outperformance persistence x Sharpe
+    """
+    info = _init_opencl()
+    if info is None or "exotic" not in _OPENCL_KERNELS_CACHE:
+        return None
+    import pyopencl as cl
+    n_days, n_cols = closes_mat.shape
+    if min_periods is None:
+        min_periods = max(25, int(lookback * 0.8))
+    mode_map = {
+        "omega": 0,
+        "martin": 1,
+        "downside_beta_shield": 2,
+        "bab_idio_alpha": 3,
+        "convexity_beta": 4,
+        "spy_beat_persist": 5,
+    }
+    mode_id = mode_map[mode]
+    mf = cl.mem_flags
+    c32 = np.ascontiguousarray(closes_mat, dtype=np.float32)
+    r32 = np.ascontiguousarray(rets_mat, dtype=np.float32)
+    s32 = np.ascontiguousarray(spy_rets_arr, dtype=np.float32)
+    out32 = np.empty((n_days, n_cols), dtype=np.float32)
+    b_c = cl.Buffer(_OPENCL_CTX, mf.READ_ONLY | mf.COPY_HOST_PTR, hostbuf=c32)
+    b_r = cl.Buffer(_OPENCL_CTX, mf.READ_ONLY | mf.COPY_HOST_PTR, hostbuf=r32)
+    b_s = cl.Buffer(_OPENCL_CTX, mf.READ_ONLY | mf.COPY_HOST_PTR, hostbuf=s32)
+    b_o = cl.Buffer(_OPENCL_CTX, mf.WRITE_ONLY, out32.nbytes)
+    _OPENCL_KERNELS_CACHE["exotic"](
+        _OPENCL_QUEUE, (n_cols,), None,
+        b_c, b_r, b_s, np.int32(n_days), np.int32(n_cols),
+        np.int32(lookback), np.int32(skip_days), np.int32(min_periods),
+        np.float32(daily_rf), np.int32(mode_id), b_o,
+    )
+    cl.enqueue_copy(_OPENCL_QUEUE, out32, b_o).wait()
+    return out32.astype(np.float64)

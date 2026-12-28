@@ -123,8 +123,8 @@ def main() -> None:
     grand_champ_key = "Limit >= 2.0 | GRAND CHAMPION Max-Sharpe (4T Skip12-1 + Downside VT20%)"
     grand_champ = tier_results[grand_champ_key]
 
-    # 3B. v6.0 MULTI-ASSET 8-SLEEVE ADAPTIVE RISK-PARITY & DUAL GPU DISCOVERY ENGINE (500M Static + 50M Dynamic)
-    print("[Ensemble] Running v6.0 8-Sleeve Adaptive Risk-Parity + 500M Static & 50M Dynamic GPU Discovery...")
+    # 3B. v7.0 MULTI-ASSET 8-SLEEVE DUAL-HORIZON ADAPTIVE & DUAL GPU DISCOVERY (500M Static + 50M Dynamic)
+    print("[Ensemble] Running v7.0 8-Sleeve Dual-Horizon Adaptive Risk-Parity + 500M Static & 50M Dynamic GPU Discovery...")
     ensemble_bundle = run_gpu_ensemble_suite(
         closes, rets, vol_60, signal_bank, log_r12, log_r6, clean_mask,
         initial_capital=args.capital, slippage_bps=args.slippage_bps,
@@ -326,7 +326,7 @@ def main() -> None:
     # 10. Print Executive Console Summary
     print("\n" + "=" * 106)
     print(
-        f"  v6.0 MULTI-ASSET ADAPTIVE RISK-PARITY & DUAL GPU DISCOVERY "
+        f"  v7.0 MULTI-ASSET DUAL-HORIZON ADAPTIVE & GPU DISCOVERY "
         f"({ensemble_bundle['gpu_n_evaluated']/1e6:.0f}M Static + {ensemble_bundle.get('gpu_dyn_n_evaluated', 0)/1e6:.0f}M Dynamic GPU Evals)"
     )
     print("=" * 106)
@@ -363,18 +363,18 @@ def main() -> None:
             f"{r['IS_Sharpe']:>5.2f}/{r['OOS_Sharpe']:<5.2f} | {r['Avg_Cash_Pct']:>3.0%}"
         )
 
-    print(f"\n--- v6.0 TURBO-ADAPT COMPOUND INTEREST BREAKDOWN ($10k Start, $0/mo DCA) ---")
+    print(f"\n--- v7.0 TURBO-DUAL COMPOUND INTEREST BREAKDOWN ($10k Start, $0/mo DCA) ---")
     cb = compound_breakdown.iloc[-1]
     print(f"  Initial Principal:               ${cb['Principal']:>10,.2f}")
     print(f"  + Simple (Non-Compounded) Gain:  ${cb['Simple_Gain']:>10,.2f}")
     print(f"  + Pure Compound Interest Bonus:  ${cb['Compound_Bonus_Dollars']:>10,.2f}  <-- Growth-on-Growth!")
     print(f"  = Ending Compounded Wealth:      ${cb['Compounded_Balance']:>10,.2f}  (Sharpe {apex_res.metrics['Sharpe']:.2f} | Sortino {apex_res.metrics['Sortino']:.2f})")
 
-    print("\n--- v6.0 TURBO-ADAPT MONTHLY DCA COMPOUNDING SUMMARY ---")
+    print("\n--- v7.0 TURBO-DUAL MONTHLY DCA COMPOUNDING SUMMARY ---")
     print(dca_summary.to_string(index=False))
 
     drp7_sh = ensemble_bundle["ensembles"][ensemble_bundle["drp7_key"]].metrics["Sharpe"]
-    print(f"\n--- UNIFIED LIVE ZERO-OPT ADAPTIVE v6.0 ({drp7_sh:.2f} Sh!) MULTI-ASSET ORDER TICKET (As of {closes.index[-1].strftime('%Y-%m-%d')} | ${args.capital:,.0f}) ---")
+    print(f"\n--- UNIFIED LIVE ZERO-OPT DUAL v7.0 ({drp7_sh:.2f} Sh!) MULTI-ASSET ORDER TICKET (As of {closes.index[-1].strftime('%Y-%m-%d')} | ${args.capital:,.0f}) ---")
     at_disp = ensemble_bundle["drp_ticket"][
         ["Action", "Ticker", "Sleeve_Votes", "Sleeves", "Price", "Target_Weight", "Target_Dollars", "Est_Shares", "Stop_Price_15pct", "Sharpe_12m1m"]
     ].head(18).copy()
@@ -383,7 +383,7 @@ def main() -> None:
         at_disp["Target_Dollars"] = at_disp["Target_Dollars"].map(lambda x: f"${x:,.0f}" if x > 0 else "-")
         print(at_disp.to_string(index=False))
 
-    print(f"\nCompleted full upgraded v6.0 Multi-Asset Adaptive & GPU Discovery pipeline in {time.time() - t_start:.1f}s.")
+    print(f"\nCompleted full upgraded v7.0 Dual-Horizon Adaptive & GPU Discovery pipeline in {time.time() - t_start:.1f}s.")
 
 
 if __name__ == "__main__":

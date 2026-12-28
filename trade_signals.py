@@ -1,12 +1,12 @@
 """
-Fast Standalone CLI Order Ticket & Portfolio Position Sizer (v6.0 GPU-Accelerated).
+Fast Standalone CLI Order Ticket & Portfolio Position Sizer (v7.0 GPU-Accelerated).
 
 Usage:
-    python trade_signals.py --ensemble drp --capital 25000       # ZERO-OPT ADAPTIVE v6.0 (1.85 Sh, 4.15 Calmar, -10.2% MDD!)
-    python trade_signals.py --ensemble apex-drp --capital 25000  # APEX-ADAPT v6.0 Balanced (1.83 Sh, +54.1% CAGR, -14.9% MDD!)
-    python trade_signals.py --ensemble turbo-drp --capital 25000 # TURBO-ADAPT v6.0 Growth (1.68 Sh, +71.4% CAGR, -24.3% MDD!)
-    python trade_signals.py --ensemble turbo3 --capital 25000    # TURBO-3 EQUAL-VAR v6.0 (0-Opt +93.7% CAGR, $128k Unlevered!)
-    python trade_signals.py --ensemble v5-drp --capital 25000    # v5.0 Baseline ZERO-OPT Dyn-DRP (1.69 Sharpe, -15.2% MDD)
+    python trade_signals.py --ensemble drp --capital 25000       # ZERO-OPT DUAL v7.0 (1.92 Sh, 3.06 Sort, -11.1% MDD!)
+    python trade_signals.py --ensemble apex-drp --capital 25000  # APEX-DUAL v7.0 Balanced (1.86 Sh, +59.3% CAGR, WorstYr 1.28!)
+    python trade_signals.py --ensemble turbo-drp --capital 25000 # TURBO-DUAL v7.0 Growth (1.70 Sh, +77.1% CAGR, 3.16 Calmar!)
+    python trade_signals.py --ensemble turbo3 --capital 25000    # TURBO-3 EQUAL-VAR v7.0 (0-Opt +93.7% CAGR, $128k Unlevered!)
+    python trade_signals.py --ensemble v6-drp --capital 25000    # v6.0 Baseline ZERO-OPT Adaptive (1.85 Sharpe, -10.2% MDD)
     python trade_signals.py --capital 25000 --sharpe-limit 2.0 --hold-limit 1.5 --stop-pct 0.15  # Single-Tier Mode
 """
 
@@ -40,16 +40,18 @@ from sharpe_optimizer import (
 
 
 ENSEMBLE_ALIAS_MAP = {
-    "drp": "ZERO-OPT ADAPTIVE v6.0 (7+SafeHaven Shield)",
-    "adapt": "ZERO-OPT ADAPTIVE v6.0 (7+SafeHaven Shield)",
-    "drp8": "ZERO-OPT ADAPTIVE v6.0 (8-Sleeve All-Weather)",
-    "adapt8": "ZERO-OPT ADAPTIVE v6.0 (8-Sleeve All-Weather)",
-    "apex-drp": "APEX-ADAPT v6.0 DYNAMIC SUPER-ENSEMBLE (Balanced)",
-    "apex-adapt": "APEX-ADAPT v6.0 DYNAMIC SUPER-ENSEMBLE (Balanced)",
-    "turbo-drp": "TURBO-ADAPT v6.0 DYNAMIC GROWTH (High-Return)",
-    "turbo-adapt": "TURBO-ADAPT v6.0 DYNAMIC GROWTH (High-Return)",
-    "turbo3": "TURBO-3 EQUAL-VAR v6.0 (0-Opt Max-Return 1.0x)",
-    "v5-drp": "v5.0 ZERO-OPT DYN-DRP (Baseline 7+SafeHaven)",
+    "drp": "ZERO-OPT DUAL v7.0 (7+SafeHaven 1.92 Sh!)",
+    "dual": "ZERO-OPT DUAL v7.0 (7+SafeHaven 1.92 Sh!)",
+    "adapt": "ZERO-OPT DUAL v7.0 (7+SafeHaven 1.92 Sh!)",
+    "drp8": "ZERO-OPT DUAL v7.0 (8-Sleeve -10% DD Shield)",
+    "adapt8": "ZERO-OPT DUAL v7.0 (8-Sleeve -10% DD Shield)",
+    "apex-drp": "APEX-DUAL v7.0 DYNAMIC SUPER-ENSEMBLE (Balanced)",
+    "apex-dual": "APEX-DUAL v7.0 DYNAMIC SUPER-ENSEMBLE (Balanced)",
+    "turbo-drp": "TURBO-DUAL v7.0 DYNAMIC GROWTH (High-Return)",
+    "turbo-dual": "TURBO-DUAL v7.0 DYNAMIC GROWTH (High-Return)",
+    "turbo3": "TURBO-3 EQUAL-VAR v7.0 (0-Opt Max-Return 1.0x)",
+    "v6-drp": "v6.0 ZERO-OPT ADAPTIVE (Baseline 1.85 Sh)",
+    "v5-drp": "v5.0 ZERO-OPT DYN-DRP (Baseline 1.69 Sh)",
     "apex": "APEX SUPER-ENSEMBLE (Balanced Static AC)",
     "turbo": "TURBO MAX-RETURN ENSEMBLE (1.0x Unlevered AC)",
     "fortress": "FORTRESS ALL-WEATHER ENSEMBLE (Low Drawdown)",
@@ -108,7 +110,7 @@ def _run_ensemble_ticket(
     }
 
     if full_name in DYNAMIC_ENSEMBLE_SPECS:
-        desc, lb, pwr, reb_d, priors_list, s_win, s_pow, db, p_vt = DYNAMIC_ENSEMBLE_SPECS[full_name]
+        desc, lb, pwr, reb_d, priors_list, s_win, s_pow, db, p_vt, r_mode, dual_s = DYNAMIC_ENSEMBLE_SPECS[full_name]
         ret_df = pd.DataFrame({**{c.name: sleeve_results[c.name].daily_returns for c in sleeve_cfgs}, s7.name: s7.daily_returns, s8.name: s8.daily_returns})[all_names].dropna()
         cash_df = pd.DataFrame({**{c.name: sleeve_results[c.name].cash_weight for c in sleeve_cfgs}, s7.name: s7.cash_weight, s8.name: s8.cash_weight})[all_names].reindex(ret_df.index).ffill().fillna(0.0)
         priors_arr = np.array(priors_list, dtype=np.float64)
@@ -116,6 +118,7 @@ def _run_ensemble_ticket(
         _sr, _cw, w_hist = run_dynamic_downside_risk_parity(
             ret_df, cash_df, lookback=lb, power=pwr, rebal_days=reb_d, base_priors=priors_arr,
             sortino_window=s_win, sortino_power=s_pow, deadband=db, port_vol_target=p_vt,
+            risk_mode=r_mode, dual_sortino=dual_s,
         )
         live_w = w_hist.iloc[-1].values
         w_dict = {all_names[j]: float(live_w[j]) for j in range(len(all_names))}

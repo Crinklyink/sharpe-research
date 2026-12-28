@@ -160,7 +160,7 @@ def main() -> None:
     c6.metric("Daily Avg Return", f"{res.daily_returns.mean():+.3%}", f"Active Days {(res.cash_weight < 0.999).mean():.0%}")
 
     tab1, tab2, tab3, tab4, tab5 = st.tabs([
-        "1. v6.0 Adaptive Risk-Parity & GPU Lab",
+        "1. v7.0 Dual-Horizon Adaptive & GPU Lab",
         "2. Custom Single-Sleeve Backtest",
         "3. Single-Sleeve BUY / HOLD / SELL",
         "4. GPU 200k-Path Monte Carlo",
@@ -168,17 +168,17 @@ def main() -> None:
     ])
 
     with tab1:
-        st.subheader("v6.0 8-Sleeve Multi-Asset Adaptive Risk-Parity & GPU Discovery Lab (RX 7900 XT)")
+        st.subheader("v7.0 8-Sleeve Dual-Horizon Adaptive Risk-Parity & GPU Discovery Lab (RX 7900 XT)")
         s_cfgs, s_res, etf_map, s_ret_df, s_cash_df = load_eight_sleeves(closes, rets, vol_60, bank, lr12, lr6, clean_mask)
         s_names = list(s_ret_df.columns)
         mode_choice = st.radio(
-            "Select v6.0 Flagship Mode:",
+            "Select v7.0 Flagship Mode:",
             options=[
-                "ZERO-OPT ADAPTIVE v6.0 (7+SafeHaven Shield)",
-                "APEX-ADAPT v6.0 DYNAMIC SUPER-ENSEMBLE (Balanced)",
-                "TURBO-ADAPT v6.0 DYNAMIC GROWTH (High-Return)",
-                "TURBO-3 EQUAL-VAR v6.0 (0-Opt Max-Return 1.0x)",
-                "v5.0 ZERO-OPT DYN-DRP (Baseline 7+SafeHaven)",
+                "ZERO-OPT DUAL v7.0 (7+SafeHaven 1.92 Sh!)",
+                "APEX-DUAL v7.0 DYNAMIC SUPER-ENSEMBLE (Balanced)",
+                "TURBO-DUAL v7.0 DYNAMIC GROWTH (High-Return)",
+                "TURBO-3 EQUAL-VAR v7.0 (0-Opt Max-Return 1.0x)",
+                "v6.0 ZERO-OPT ADAPTIVE (Baseline 1.85 Sh)",
             ],
             index=0,
             horizontal=True,
@@ -188,11 +188,12 @@ def main() -> None:
 
         dyn_w_df = None
         if mode_choice in DYNAMIC_ENSEMBLE_SPECS:
-            desc_m, lb, pwr, reb_d, priors, s_win, s_pow, db, p_vt = DYNAMIC_ENSEMBLE_SPECS[mode_choice]
+            desc_m, lb, pwr, reb_d, priors, s_win, s_pow, db, p_vt, r_mode, dual_s = DYNAMIC_ENSEMBLE_SPECS[mode_choice]
             p_arr = np.array(priors, dtype=np.float64); p_arr = p_arr / p_arr.sum()
             ens_base_r, ens_cw, dyn_w_df = run_dynamic_downside_risk_parity(
                 s_ret_df, s_cash_df, lookback=lb, power=pwr, rebal_days=reb_d, base_priors=p_arr,
                 sortino_window=s_win, sortino_power=s_pow, deadband=db, port_vol_target=p_vt,
+                risk_mode=r_mode, dual_sortino=dual_s,
             )
             w_arr = dyn_w_df.iloc[-1].values
             ecash = float(ens_cw.mean())
