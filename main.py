@@ -123,15 +123,15 @@ def main() -> None:
     grand_champ_key = "Limit >= 2.0 | GRAND CHAMPION Max-Sharpe (4T Skip12-1 + Downside VT20%)"
     grand_champ = tier_results[grand_champ_key]
 
-    # 3B. v5.0 MULTI-ASSET 8-SLEEVE DYNAMIC DOWNSIDE RISK-PARITY & GPU SUPER-ENSEMBLE ENGINE
-    print("[Ensemble] Running v5.0 8-Sleeve Multi-Asset Dynamic Risk-Parity + 500M GPU Search...")
+    # 3B. v6.0 MULTI-ASSET 8-SLEEVE ADAPTIVE RISK-PARITY & DUAL GPU DISCOVERY ENGINE (500M Static + 50M Dynamic)
+    print("[Ensemble] Running v6.0 8-Sleeve Adaptive Risk-Parity + 500M Static & 50M Dynamic GPU Discovery...")
     ensemble_bundle = run_gpu_ensemble_suite(
         closes, rets, vol_60, signal_bank, log_r12, log_r6, clean_mask,
         initial_capital=args.capital, slippage_bps=args.slippage_bps,
-        execution_lag=args.lag, annual_rf=args.rf, n_gpu_ensembles=500_000_000,
+        execution_lag=args.lag, annual_rf=args.rf, n_gpu_ensembles=500_000_000, n_gpu_dyn_policies=50_000_000,
     )
     apex_res = ensemble_bundle["ensembles"][ensemble_bundle["turbo_drp_key"]]
-    turbo_res = ensemble_bundle["ensembles"][ensemble_bundle["turbo_key"]]
+    turbo_res = ensemble_bundle["ensembles"][ensemble_bundle["turbo3_key"]]
 
     # Load or run GPU / 16-Core Parallel Research Sweep (40,500 strategies)
     sweep_df = run_or_load_parallel_sweep(
@@ -324,9 +324,12 @@ def main() -> None:
         print(f"[Charts] Saved {len(chart_paths)} PNGs in {CHARTS_DIR}/ and dashboard at {dash_path}")
 
     # 10. Print Executive Console Summary
-    print("\n" + "=" * 104)
-    print(f"  v5.0 MULTI-ASSET 8-SLEEVE DYNAMIC RISK-PARITY & GPU ENSEMBLES ({ensemble_bundle['gpu_n_evaluated']:,} GPU Evals in {ensemble_bundle['gpu_ms']:.0f}ms)")
-    print("=" * 104)
+    print("\n" + "=" * 106)
+    print(
+        f"  v6.0 MULTI-ASSET ADAPTIVE RISK-PARITY & DUAL GPU DISCOVERY "
+        f"({ensemble_bundle['gpu_n_evaluated']/1e6:.0f}M Static + {ensemble_bundle.get('gpu_dyn_n_evaluated', 0)/1e6:.0f}M Dynamic GPU Evals)"
+    )
+    print("=" * 106)
     print(f"{'Ensemble':<56} | {'$10k End':>9} | {'CAGR':>6} | {'Sharpe':>6} | {'Sort':>5} | {'MDD':>6} | {'IS/OOS':>11} | {'Cash':>4}")
     print("-" * 104)
     for _, r in ensemble_bundle["ensemble_summary"].iterrows():
@@ -360,17 +363,18 @@ def main() -> None:
             f"{r['IS_Sharpe']:>5.2f}/{r['OOS_Sharpe']:<5.2f} | {r['Avg_Cash_Pct']:>3.0%}"
         )
 
-    print(f"\n--- v5.0 TURBO-DRP COMPOUND INTEREST BREAKDOWN ($10k Start, $0/mo DCA) ---")
+    print(f"\n--- v6.0 TURBO-ADAPT COMPOUND INTEREST BREAKDOWN ($10k Start, $0/mo DCA) ---")
     cb = compound_breakdown.iloc[-1]
     print(f"  Initial Principal:               ${cb['Principal']:>10,.2f}")
     print(f"  + Simple (Non-Compounded) Gain:  ${cb['Simple_Gain']:>10,.2f}")
     print(f"  + Pure Compound Interest Bonus:  ${cb['Compound_Bonus_Dollars']:>10,.2f}  <-- Growth-on-Growth!")
     print(f"  = Ending Compounded Wealth:      ${cb['Compounded_Balance']:>10,.2f}  (Sharpe {apex_res.metrics['Sharpe']:.2f} | Sortino {apex_res.metrics['Sortino']:.2f})")
 
-    print("\n--- v5.0 TURBO-DRP MONTHLY DCA COMPOUNDING SUMMARY ---")
+    print("\n--- v6.0 TURBO-ADAPT MONTHLY DCA COMPOUNDING SUMMARY ---")
     print(dca_summary.to_string(index=False))
 
-    print(f"\n--- UNIFIED LIVE ZERO-OPT DYN-DRP (1.68 Sh!) MULTI-ASSET ORDER TICKET (As of {closes.index[-1].strftime('%Y-%m-%d')} | ${args.capital:,.0f}) ---")
+    drp7_sh = ensemble_bundle["ensembles"][ensemble_bundle["drp7_key"]].metrics["Sharpe"]
+    print(f"\n--- UNIFIED LIVE ZERO-OPT ADAPTIVE v6.0 ({drp7_sh:.2f} Sh!) MULTI-ASSET ORDER TICKET (As of {closes.index[-1].strftime('%Y-%m-%d')} | ${args.capital:,.0f}) ---")
     at_disp = ensemble_bundle["drp_ticket"][
         ["Action", "Ticker", "Sleeve_Votes", "Sleeves", "Price", "Target_Weight", "Target_Dollars", "Est_Shares", "Stop_Price_15pct", "Sharpe_12m1m"]
     ].head(18).copy()
@@ -379,7 +383,7 @@ def main() -> None:
         at_disp["Target_Dollars"] = at_disp["Target_Dollars"].map(lambda x: f"${x:,.0f}" if x > 0 else "-")
         print(at_disp.to_string(index=False))
 
-    print(f"\nCompleted full upgraded v5.0 Multi-Asset GPU Super-Ensemble pipeline in {time.time() - t_start:.1f}s.")
+    print(f"\nCompleted full upgraded v6.0 Multi-Asset Adaptive & GPU Discovery pipeline in {time.time() - t_start:.1f}s.")
 
 
 if __name__ == "__main__":

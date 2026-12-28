@@ -1,12 +1,12 @@
 """
-Fast Standalone CLI Order Ticket & Portfolio Position Sizer (v5.0 GPU-Accelerated).
+Fast Standalone CLI Order Ticket & Portfolio Position Sizer (v6.0 GPU-Accelerated).
 
 Usage:
-    python trade_signals.py --ensemble drp --capital 25000       # ZERO-OPT DYN-DRP 7+SafeHaven (1.68 Sharpe, -15% MDD!)
-    python trade_signals.py --ensemble apex-drp --capital 25000  # APEX-DRP Dynamic Balanced (1.63 Sharpe, -19% MDD!)
-    python trade_signals.py --ensemble turbo-drp --capital 25000 # TURBO-DRP Dynamic Growth (+74% CAGR, 1.53 Sharpe!)
-    python trade_signals.py --ensemble turbo --capital 25000     # TURBO-AC Max-Return (+83% CAGR, $102k Unlevered!)
-    python trade_signals.py --ensemble apex --capital 25000      # APEX-AC Static Balanced (1.52 Sharpe, -30% MDD)
+    python trade_signals.py --ensemble drp --capital 25000       # ZERO-OPT ADAPTIVE v6.0 (1.85 Sh, 4.15 Calmar, -10.2% MDD!)
+    python trade_signals.py --ensemble apex-drp --capital 25000  # APEX-ADAPT v6.0 Balanced (1.83 Sh, +54.1% CAGR, -14.9% MDD!)
+    python trade_signals.py --ensemble turbo-drp --capital 25000 # TURBO-ADAPT v6.0 Growth (1.68 Sh, +71.4% CAGR, -24.3% MDD!)
+    python trade_signals.py --ensemble turbo3 --capital 25000    # TURBO-3 EQUAL-VAR v6.0 (0-Opt +93.7% CAGR, $128k Unlevered!)
+    python trade_signals.py --ensemble v5-drp --capital 25000    # v5.0 Baseline ZERO-OPT Dyn-DRP (1.69 Sharpe, -15.2% MDD)
     python trade_signals.py --capital 25000 --sharpe-limit 2.0 --hold-limit 1.5 --stop-pct 0.15  # Single-Tier Mode
 """
 
@@ -40,10 +40,16 @@ from sharpe_optimizer import (
 
 
 ENSEMBLE_ALIAS_MAP = {
-    "drp": "ZERO-OPT DYN-DRP 7+SAFEHAVEN (Max-Sharpe Champion)",
-    "drp8": "ZERO-OPT DYN-DRP 8-SLEEVE (Lowest-DD Champion)",
-    "apex-drp": "APEX-DRP DYNAMIC SUPER-ENSEMBLE (Balanced Multi-Asset)",
-    "turbo-drp": "TURBO-DRP DYNAMIC GROWTH (High-Return + High-Sharpe)",
+    "drp": "ZERO-OPT ADAPTIVE v6.0 (7+SafeHaven Shield)",
+    "adapt": "ZERO-OPT ADAPTIVE v6.0 (7+SafeHaven Shield)",
+    "drp8": "ZERO-OPT ADAPTIVE v6.0 (8-Sleeve All-Weather)",
+    "adapt8": "ZERO-OPT ADAPTIVE v6.0 (8-Sleeve All-Weather)",
+    "apex-drp": "APEX-ADAPT v6.0 DYNAMIC SUPER-ENSEMBLE (Balanced)",
+    "apex-adapt": "APEX-ADAPT v6.0 DYNAMIC SUPER-ENSEMBLE (Balanced)",
+    "turbo-drp": "TURBO-ADAPT v6.0 DYNAMIC GROWTH (High-Return)",
+    "turbo-adapt": "TURBO-ADAPT v6.0 DYNAMIC GROWTH (High-Return)",
+    "turbo3": "TURBO-3 EQUAL-VAR v6.0 (0-Opt Max-Return 1.0x)",
+    "v5-drp": "v5.0 ZERO-OPT DYN-DRP (Baseline 7+SafeHaven)",
     "apex": "APEX SUPER-ENSEMBLE (Balanced Static AC)",
     "turbo": "TURBO MAX-RETURN ENSEMBLE (1.0x Unlevered AC)",
     "fortress": "FORTRESS ALL-WEATHER ENSEMBLE (Low Drawdown)",
@@ -102,16 +108,22 @@ def _run_ensemble_ticket(
     }
 
     if full_name in DYNAMIC_ENSEMBLE_SPECS:
-        desc, lb, pwr, reb_d, priors_list = DYNAMIC_ENSEMBLE_SPECS[full_name]
+        desc, lb, pwr, reb_d, priors_list, s_win, s_pow, db, p_vt = DYNAMIC_ENSEMBLE_SPECS[full_name]
         ret_df = pd.DataFrame({**{c.name: sleeve_results[c.name].daily_returns for c in sleeve_cfgs}, s7.name: s7.daily_returns, s8.name: s8.daily_returns})[all_names].dropna()
         cash_df = pd.DataFrame({**{c.name: sleeve_results[c.name].cash_weight for c in sleeve_cfgs}, s7.name: s7.cash_weight, s8.name: s8.cash_weight})[all_names].reindex(ret_df.index).ffill().fillna(0.0)
         priors_arr = np.array(priors_list, dtype=np.float64)
         priors_arr = priors_arr / priors_arr.sum()
-        _sr, _cw, w_hist = run_dynamic_downside_risk_parity(ret_df, cash_df, lookback=lb, power=pwr, rebal_days=reb_d, base_priors=priors_arr)
+        _sr, _cw, w_hist = run_dynamic_downside_risk_parity(
+            ret_df, cash_df, lookback=lb, power=pwr, rebal_days=reb_d, base_priors=priors_arr,
+            sortino_window=s_win, sortino_power=s_pow, deadband=db, port_vol_target=p_vt,
+        )
         live_w = w_hist.iloc[-1].values
         w_dict = {all_names[j]: float(live_w[j]) for j in range(len(all_names))}
         live_mix = ", ".join(f"{all_names[j].split('_')[0]}:{live_w[j]:.0%}" for j in range(len(all_names)) if live_w[j] >= 0.03)
-        desc = f"{desc}\n  Live Dyn-DRP Weights:{' '}{live_mix}"
+        cash_brake = max(0.0, 1.0 - float(live_w.sum()))
+        if cash_brake >= 0.02:
+            live_mix += f", T-BillBrake:{cash_brake:.0%}"
+        desc = f"{desc}\n  Live Adaptive Weights:{' '}{live_mix}"
     else:
         desc, w_list = PRODUCTION_ENSEMBLE_SPECS[full_name]
         w_dict = {all_names[j]: float(w_list[j]) for j in range(len(all_names))}

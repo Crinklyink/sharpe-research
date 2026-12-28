@@ -15,7 +15,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
 
-from accelerator import detect_accelerator, gpu_evaluate_ensembles, gpu_mega_ensemble_search
+from accelerator import detect_accelerator, gpu_evaluate_ensembles, gpu_mega_dynamic_allocator_search, gpu_mega_ensemble_search
 from backtest_engine import DEFAULT_ANNUAL_RF, TRADING_DAYS, compute_performance_metrics, compute_signal_library
 from compound_and_timing import (
     compute_compound_breakdown,
@@ -160,7 +160,7 @@ def main() -> None:
     c6.metric("Daily Avg Return", f"{res.daily_returns.mean():+.3%}", f"Active Days {(res.cash_weight < 0.999).mean():.0%}")
 
     tab1, tab2, tab3, tab4, tab5 = st.tabs([
-        "1. v5.0 Multi-Asset Dyn-DRP & GPU Lab",
+        "1. v6.0 Adaptive Risk-Parity & GPU Lab",
         "2. Custom Single-Sleeve Backtest",
         "3. Single-Sleeve BUY / HOLD / SELL",
         "4. GPU 200k-Path Monte Carlo",
@@ -168,17 +168,17 @@ def main() -> None:
     ])
 
     with tab1:
-        st.subheader("v5.0 8-Sleeve Multi-Asset Dynamic Risk-Parity & GPU Super-Ensemble Lab (RX 7900 XT)")
+        st.subheader("v6.0 8-Sleeve Multi-Asset Adaptive Risk-Parity & GPU Discovery Lab (RX 7900 XT)")
         s_cfgs, s_res, etf_map, s_ret_df, s_cash_df = load_eight_sleeves(closes, rets, vol_60, bank, lr12, lr6, clean_mask)
         s_names = list(s_ret_df.columns)
         mode_choice = st.radio(
-            "Select v5.0 Flagship Mode:",
+            "Select v6.0 Flagship Mode:",
             options=[
-                "ZERO-OPT DYN-DRP 7+SAFEHAVEN (Max-Sharpe Champion)",
-                "APEX-DRP DYNAMIC SUPER-ENSEMBLE (Balanced Multi-Asset)",
-                "TURBO-DRP DYNAMIC GROWTH (High-Return + High-Sharpe)",
-                "TURBO MAX-RETURN ENSEMBLE (1.0x Unlevered AC)",
-                "APEX SUPER-ENSEMBLE (Balanced Static AC)",
+                "ZERO-OPT ADAPTIVE v6.0 (7+SafeHaven Shield)",
+                "APEX-ADAPT v6.0 DYNAMIC SUPER-ENSEMBLE (Balanced)",
+                "TURBO-ADAPT v6.0 DYNAMIC GROWTH (High-Return)",
+                "TURBO-3 EQUAL-VAR v6.0 (0-Opt Max-Return 1.0x)",
+                "v5.0 ZERO-OPT DYN-DRP (Baseline 7+SafeHaven)",
             ],
             index=0,
             horizontal=True,
@@ -188,9 +188,12 @@ def main() -> None:
 
         dyn_w_df = None
         if mode_choice in DYNAMIC_ENSEMBLE_SPECS:
-            desc_m, lb, pwr, reb_d, priors = DYNAMIC_ENSEMBLE_SPECS[mode_choice]
+            desc_m, lb, pwr, reb_d, priors, s_win, s_pow, db, p_vt = DYNAMIC_ENSEMBLE_SPECS[mode_choice]
             p_arr = np.array(priors, dtype=np.float64); p_arr = p_arr / p_arr.sum()
-            ens_base_r, ens_cw, dyn_w_df = run_dynamic_downside_risk_parity(s_ret_df, s_cash_df, lookback=lb, power=pwr, rebal_days=reb_d, base_priors=p_arr)
+            ens_base_r, ens_cw, dyn_w_df = run_dynamic_downside_risk_parity(
+                s_ret_df, s_cash_df, lookback=lb, power=pwr, rebal_days=reb_d, base_priors=p_arr,
+                sortino_window=s_win, sortino_power=s_pow, deadband=db, port_vol_target=p_vt,
+            )
             w_arr = dyn_w_df.iloc[-1].values
             ecash = float(ens_cw.mean())
             st.caption(f"**Active Engine:** {desc_m}")
@@ -213,20 +216,36 @@ def main() -> None:
         ec5.metric("Max Drawdown", f"{em['Max_Drawdown']:.1%}", f"Avg Cash {ecash:.0%}")
         ec6.metric("Leverage Mode", f"{lev_choice:.2f}x", "Cash Acct" if lev_choice == 1.0 else "Net 6.5% Margin")
 
-        if st.button("🚀 Run Live 100,000,000-Portfolio Zero-Bubble GPU Search on RX 7900 XT"):
-            daily_rf_v = (1.0 + DEFAULT_ANNUAL_RF) ** (1.0 / TRADING_DAYS) - 1.0
-            mega = gpu_mega_ensemble_search(s_ret_df.values, total_ensembles=100_000_000, daily_rf=daily_rf_v, max_single_w=0.40, n_cloud=2000, seed=7900)
-            bw = mega["w_max_sharpe"]
-            bw = bw / max(1e-9, bw.sum())
-            best_sr = pd.Series(s_ret_df.values @ bw, index=s_ret_df.index)
-            bm = compute_performance_metrics(best_sr, spy_returns=spy_ens_r, annual_rf=DEFAULT_ANNUAL_RF, initial_capital=float(capital))
-            g_ms = mega["elapsed_ms"]
-            st.success(
-                f"Evaluated **{mega['n_evaluated']:,}** 8-sleeve multi-asset ensembles in **{g_ms:.1f} ms** on **{mega['backend']}** "
-                f"({mega['n_evaluated']/max(1e-4, g_ms/1000):,.0f} ensembles/sec)! "
-                f"Static Max-Sharpe: **${bm['Final_Dollars']:,.0f}** | CAGR **{bm['CAGR']:+.1%}** | "
-                f"Sharpe **{bm['Sharpe']:.2f}** (IS {bm['IS_Sharpe']:.2f} / OOS {bm['OOS_Sharpe']:.2f})"
-            )
+        gb1, gb2 = st.columns(2)
+        with gb1:
+            if st.button("🚀 Run Kernel 7: 25M Dynamic Adaptive Policies on RX 7900 XT"):
+                from gpu_megacook_discovery import build_dynamic_feature_cubes, RISK_FEATURE_NAMES, MOM_FEATURE_NAMES
+                daily_rf_v = (1.0 + DEFAULT_ANNUAL_RF) ** (1.0 / TRADING_DAYS) - 1.0
+                rc_d, mc_d = build_dynamic_feature_cubes(s_ret_df, execution_lag=1, annual_rf=DEFAULT_ANNUAL_RF)
+                yrs_u = sorted(s_ret_df.index.year.unique())
+                yr_ids = np.array([yrs_u.index(y) for y in s_ret_df.index.year], dtype=np.int32)
+                dyn_res = gpu_mega_dynamic_allocator_search(s_ret_df.values, rc_d, mc_d, yr_ids, total_policies=25_000_000, daily_rf=daily_rf_v, verbose=False)
+                if dyn_res is not None:
+                    z0 = dyn_res["champions"]["zero_opt_max_sharpe"]
+                    wf = dyn_res["champions"]["strict_blind_walk_forward"]
+                    st.success(
+                        f"Kernel 7 evaluated **{dyn_res['n_evaluated']:,}** DYNAMIC policies in **{dyn_res['elapsed_ms']:.0f}ms** ({dyn_res['n_evaluated']/(dyn_res['elapsed_ms']/1000)/1e6:.1f}M/sec)! "
+                        f"Zero-Opt Peak: **Sh {z0['Sharpe']:.2f}** (Calmar {z0['Calmar']:.2f}, MDD {z0['Max_Drawdown']:.1%}, {RISK_FEATURE_NAMES[z0['r_id']]}^{z0['p_risk']:.2f} x {MOM_FEATURE_NAMES[z0['m_id']]}) | "
+                        f"Blind WF OOS: **Sh {wf['OOS_Sharpe']:.2f}**!"
+                    )
+        with gb2:
+            if st.button("⚡ Run Kernel 5: 100M Static GPU Frontier on RX 7900 XT"):
+                daily_rf_v = (1.0 + DEFAULT_ANNUAL_RF) ** (1.0 / TRADING_DAYS) - 1.0
+                mega = gpu_mega_ensemble_search(s_ret_df.values, total_ensembles=100_000_000, daily_rf=daily_rf_v, max_single_w=0.40, n_cloud=2000, seed=7900)
+                bw = mega["w_max_sharpe"]
+                bw = bw / max(1e-9, bw.sum())
+                best_sr = pd.Series(s_ret_df.values @ bw, index=s_ret_df.index)
+                bm = compute_performance_metrics(best_sr, spy_returns=spy_ens_r, annual_rf=DEFAULT_ANNUAL_RF, initial_capital=float(capital))
+                g_ms = mega["elapsed_ms"]
+                st.success(
+                    f"Kernel 5 evaluated **{mega['n_evaluated']:,}** static ensembles in **{g_ms:.1f}ms** "
+                    f"({mega['n_evaluated']/max(1e-4, g_ms/1000)/1e6:.1f}M/sec)! Static Max-Sharpe: **${bm['Final_Dollars']:,.0f}** | Sh **{bm['Sharpe']:.2f}**"
+                )
 
         ens_eq = (1.0 + ens_r).cumprod() * float(capital)
         ens_dd = (1.0 + ens_r).cumprod() / (1.0 + ens_r).cumprod().cummax() - 1.0

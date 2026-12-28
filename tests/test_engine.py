@@ -199,6 +199,73 @@ class TestQuantEngineIntegrity(unittest.TestCase):
         r_hi, _, _ = run_dynamic_downside_risk_parity(ret_df, cash_df, lookback=30, power=1.0, rebal_days=5, slippage_bps=50.0)
         self.assertGreater(float((1.0 + r1).prod()), float((1.0 + r_hi).prod()))
 
+    def test_v6_adaptive_sortino_deadband_zero_lookahead_and_kernel7_parity(self) -> None:
+        """Verify v6.0 Adaptive (Sortino tilt + deadband + PortVT) has zero lookahead and exact Kernel 7 GPU parity."""
+        from accelerator import gpu_mega_dynamic_allocator_search
+        from gpu_megacook_discovery import build_dynamic_feature_cubes, simulate_dynamic_policy_fp64
+
+        rng = np.random.default_rng(79)
+        dates = pd.bdate_range("2023-01-02", periods=400)
+        ret_df = pd.DataFrame(rng.normal(0.0014, 0.012, size=(400, 5)), index=dates, columns=["A", "B", "C", "D", "E"])
+        cash_df = pd.DataFrame(0.05, index=dates, columns=ret_df.columns)
+
+        # 1. Zero-lookahead proof for v6.0 Adaptive with Sortino tilt + 12% deadband + 18% PortVT
+        ret_shock = ret_df.copy()
+        ret_shock.iloc[251:] = -0.20
+        r1, c1, w1 = run_dynamic_downside_risk_parity(
+            ret_df, cash_df, lookback=30, power=1.5, rebal_days=21, slippage_bps=5.0,
+            sortino_window=63, sortino_power=0.75, deadband=0.12, port_vol_target=0.18,
+        )
+        r2, _, _ = run_dynamic_downside_risk_parity(
+            ret_shock, cash_df, lookback=30, power=1.5, rebal_days=21, slippage_bps=5.0,
+            sortino_window=63, sortino_power=0.75, deadband=0.12, port_vol_target=0.18,
+        )
+        np.testing.assert_allclose(r1.iloc[:251].values, r2.iloc[:251].values, rtol=0.0, atol=1e-12)
+        self.assertTrue((w1.sum(axis=1) <= 1.0001).all())
+        self.assertTrue((c1 >= -1e-9).all() and (c1 <= 1.0001).all())
+
+        # 2. OpenCL Kernel 7 GPU <-> exact FP64 Python verifier parity check
+        rc, mc = build_dynamic_feature_cubes(ret_df, execution_lag=1)
+        yr_ids = np.repeat([0, 1], 200).astype(np.int32)
+        gpu_out = gpu_mega_dynamic_allocator_search(
+            ret_df.values, rc, mc, yr_ids, total_policies=262_144,
+            daily_rf=0.0001727, slip_bps=5.0, stress_bps=15.0, verbose=False,
+        )
+        if gpu_out is not None:
+            tested = 0
+            for pol in gpu_out["champions"].values():
+                if pol is None:
+                    continue
+                sr_py, _, _ = simulate_dynamic_policy_fp64(ret_df, rc, mc, pol, slip_bps=5.0)
+                ex = sr_py.values - 0.0001727
+                sh_py = float((np.mean(ex) / np.std(ex, ddof=1)) * np.sqrt(252.0))
+                self.assertAlmostEqual(sh_py, pol["Sharpe"], delta=0.005)
+                tested += 1
+            self.assertGreater(tested, 0)
+
+    def test_v6_kernel8_gpu_factor_fusion_exact_topk(self) -> None:
+        """Verify OpenCL Kernel 8 cross-sectional multi-factor Top-K synthesis matches exact NumPy."""
+        from accelerator import gpu_factor_fusion_topk_tables
+
+        rng = np.random.default_rng(88)
+        F, T, N, K = 4, 270, 80, 5
+        z = rng.uniform(0.0, 1.0, size=(F, T, N)).astype(np.float32)
+        gate = rng.uniform(0.0, 3.0, size=(T, N)).astype(np.float32)
+        vol = rng.uniform(0.15, 0.60, size=(T, N)).astype(np.float32)
+        msk = (rng.uniform(0.0, 1.0, size=(T, N)) > 0.2).astype(np.uint8)
+        w = np.array([[0.5, 0.5, 0.0, 0.0], [0.25, 0.25, 0.25, 0.25]], dtype=np.float32)
+
+        res = gpu_factor_fusion_topk_tables(z, gate, vol, msk, w, K=K, start_day=252, min_gate=0.5)
+        if res is not None:
+            oi, og, ov, _ = res
+            for b in range(2):
+                for t in (252, 260, 269):
+                    valid = (msk[t] == 1) & (gate[t] >= 0.5)
+                    scores = np.tensordot(w[b], z[:, t, :], axes=1)
+                    idx_v = np.where(valid)[0]
+                    expected = idx_v[np.argsort(scores[idx_v])[::-1][:K]]
+                    np.testing.assert_array_equal(oi[b, t, : len(expected)], expected)
+
 
 if __name__ == "__main__":
     unittest.main()
