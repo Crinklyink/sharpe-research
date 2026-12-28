@@ -73,40 +73,51 @@ def compute_signal_library(
     rets: pd.DataFrame,
     annual_rf: float = DEFAULT_ANNUAL_RF,
 ) -> dict[str, pd.DataFrame]:
-    """Precompute a rich library of Sharpe & risk-adjusted momentum signals (strictly causal)."""
+    """
+    Precompute a rich library of Sharpe & risk-adjusted momentum signals (strictly causal).
+    Automatically offloads rolling Sharpe & Sortino kernels to GPU (OpenCL) when available!
+    """
+    from accelerator import gpu_rolling_metric
+
     daily_rf = (1.0 + annual_rf) ** (1.0 / TRADING_DAYS) - 1.0
     ex = rets - daily_rf
     sqrt_td = np.sqrt(TRADING_DAYS)
+    r_vals = rets.values
+    idx, cols = rets.index, rets.columns
+
+    def _roll_sig(lb: int, skip: int, mode: str) -> pd.DataFrame:
+        mp = max(15, int(lb * 0.8))
+        arr = gpu_rolling_metric(r_vals, lookback=lb, skip_days=skip, min_periods=mp, daily_rf=daily_rf, mode=mode)
+        if arr is not None:
+            return pd.DataFrame(arr, index=idx, columns=cols)
+        ex_s = ex.shift(skip) if skip > 0 else ex
+        if mode == "sharpe":
+            mu = ex_s.rolling(lb, min_periods=mp).mean()
+            sd = ex_s.rolling(lb, min_periods=mp).std(ddof=1).replace(0, np.nan)
+            return sqrt_td * (mu / sd)
+        down_sq = np.minimum(ex_s, 0.0) ** 2
+        dd = np.sqrt(down_sq.rolling(lb, min_periods=mp).mean()).replace(0, np.nan)
+        mu = ex_s.rolling(lb, min_periods=mp).mean()
+        return sqrt_td * (mu / dd)
 
     signals: dict[str, pd.DataFrame] = {}
 
-    # 1. Classic Trailing Sharpe across lookbacks
+    # 1. Classic Trailing Sharpe across lookbacks (GPU-accelerated!)
     for lb in (20, 40, 60, 90, 126, 189, 252):
-        mu = ex.rolling(lb, min_periods=max(15, int(lb * 0.8))).mean()
-        sd = ex.rolling(lb, min_periods=max(15, int(lb * 0.8))).std(ddof=1).replace(0, np.nan)
-        signals[f"Sharpe_{lb}d"] = sqrt_td * (mu / sd)
+        signals[f"Sharpe_{lb}d"] = _roll_sig(lb, 0, "sharpe")
 
-    # 2. Skip-Period Sharpe (avoids short-term reversal — classic 12-1 & 6-1)
+    # 2. Skip-Period Sharpe (avoids short-term reversal — classic 12-1 & 6-1, GPU-accelerated!)
     for lb, sk in ((63, 5), (126, 10), (126, 21), (189, 21), (252, 21)):
-        win = lb - sk
-        ex_s = ex.shift(sk)
-        mu = ex_s.rolling(win, min_periods=int(win * 0.8)).mean()
-        sd = ex_s.rolling(win, min_periods=int(win * 0.8)).std(ddof=1).replace(0, np.nan)
-        signals[f"SkipSharpe_{lb}_{sk}"] = sqrt_td * (mu / sd)
+        signals[f"SkipSharpe_{lb}_{sk}"] = _roll_sig(lb - sk, sk, "sharpe")
 
-    # 3. Sortino & Skip-Sortino (penalizes downside variance only)
+    # 3. Sortino & Skip-Sortino (penalizes downside variance only, GPU-accelerated!)
     for lb, sk, name in (
         (60, 0, "Sortino_60d"),
         (126, 0, "Sortino_126d"),
         (252, 0, "Sortino_252d"),
         (252, 21, "SkipSortino_252_21"),
     ):
-        win = lb - sk
-        ex_s = ex.shift(sk) if sk > 0 else ex
-        down_sq = np.minimum(ex_s, 0.0) ** 2
-        dd = np.sqrt(down_sq.rolling(win, min_periods=int(win * 0.8)).mean()).replace(0, np.nan)
-        mu = ex_s.rolling(win, min_periods=int(win * 0.8)).mean()
-        signals[name] = sqrt_td * (mu / dd)
+        signals[name] = _roll_sig(lb - sk, sk, "sortino")
 
     # 4. Frog-in-the-Pan (FIP) Smoothness-Adjusted Skip-Sharpe
     pos_frac = (rets.shift(21) > 0).rolling(231, min_periods=185).mean()
@@ -522,6 +533,9 @@ def run_backtest(
             completed_intervals.append(ep)
 
     daily_ret_series = pd.Series(port_rets[start + 1 :], index=dates[start + 1 :], name=config.name)
+    if config.execution_lag <= 0 and port_rets[start] != 0.0 and len(daily_ret_series) > 0:
+        # Preserve Day-0 entry transaction cost while keeping aligned [start+1:] date index
+        daily_ret_series.iloc[0] = (1.0 + port_rets[start]) * (1.0 + daily_ret_series.iloc[0]) - 1.0
     equity_curve = (1.0 + daily_ret_series).cumprod()
     dollar_equity = equity_curve * config.initial_capital
     drawdown_curve = equity_curve / equity_curve.cummax() - 1.0

@@ -102,7 +102,7 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
     fig.suptitle("Sharpe Strategy Upgrade: Grand Champion (4T Limit>=2.0) vs Core, Benchmarks & Legacy", y=0.98)
 
     plot_series = [
-        ("GRAND CHAMPION: 4T Limit>=2.0 + VT24% (Sh 1.29)", grand_champ.dollar_equity, grand_champ.drawdown_curve, GOLD, 2.8, "-"),
+        (f"GRAND CHAMPION: 4T Limit>=2.0 Downside VT20% (Sh {grand_champ.metrics['Sharpe']:.2f})", grand_champ.dollar_equity, grand_champ.drawdown_curve, GOLD, 2.8, "-"),
         ("Core: SkipSharpe 12-1 Top 10 EW (Sh 1.06)", bucket_results[core_key].dollar_equity, bucket_results[core_key].drawdown_curve, CYAN, 2.2, "-"),
         ("Risk-Managed: Top 10 + 20% VolTgt (Sh 1.13)", bucket_results[vol_key].dollar_equity, bucket_results[vol_key].drawdown_curve, EMERALD, 2.1, "-"),
         ("Pure Common Stocks (No ETFs, Top 10)", bucket_results[pure_key].dollar_equity, bucket_results[pure_key].drawdown_curve, VIOLET, 1.7, "--"),
@@ -726,7 +726,7 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
         sweep_sample = sweep_plot
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 7.4))
-    fig.suptitle(f"16-Core Parallel Quantitative Research ({len(sweep_df):,} Full Daily Backtests): Efficient Frontier & Overfitting Check", y=0.98)
+    fig.suptitle(f"GPU-Accelerated Parallel Research ({len(sweep_df):,} Full Daily Backtests): Efficient Frontier & Overfitting Check", y=0.98)
 
     # Left: Efficient Frontier (|Max Drawdown| vs CAGR colored by Daily Sharpe)
     sc1 = ax1.scatter(
@@ -750,11 +750,19 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
                     edgecolors="#0d1117", lw=1.0, zorder=10,
                     label=f"4T {r['Sharpe_Limit']} {r['Objective']}" if is_gc or r["Sharpe_Limit"] in (">= 2.5", ">= 3.0") else None)
         tag = f"{r['Sharpe_Limit']} {'Sh' if r['Objective']=='Max Sharpe' else 'Ret'}"
-        y_off = 6 if (r["Sharpe_Limit"] == ">= 2.5" and r["Objective"] == "Max Sharpe") else (
-            -12 if (r["Sharpe_Limit"] == ">= 1.0" and r["Objective"] == "Max Sharpe") else (4 if r["Objective"] == "Max Sharpe" else -11)
-        )
+        offset_map = {
+            (">= 2.0", "Max Sharpe"): (-60, -3),
+            (">= 2.0", "Max Return"): (8, 5),
+            (">= 1.0", "Max Return"): (8, -5),
+            (">= 2.5", "Max Sharpe"): (8, 5),
+            (">= 1.0", "Max Sharpe"): (8, -11),
+            (">= 3.0", "Max Sharpe"): (8, 4),
+            (">= 2.5", "Max Return"): (8, -10),
+            (">= 3.0", "Max Return"): (8, -10),
+        }
+        xy_off = offset_map.get((r["Sharpe_Limit"], r["Objective"]), (7, 4))
         ax1.annotate(tag, (-r["Max_Drawdown"] * 100, r["CAGR"] * 100),
-                     xytext=(7, y_off), textcoords="offset points",
+                     xytext=xy_off, textcoords="offset points",
                      fontsize=7.8, fontweight="bold", color=TEXT_MAIN)
 
     ax1.set_xlabel("Max Drawdown Severity (|MDD|, % — Lower is Safer)")
@@ -782,8 +790,9 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
         ax2.scatter(r["IS_Sharpe"], r["OOS_Sharpe"], color=col, marker="*" if is_gc else "D",
                     s=260 if is_gc else 85, edgecolors="#0d1117", lw=1.0, zorder=10)
         if r["Objective"] == "Max Sharpe":
+            is_oos_off = {">= 2.5": (-44, 7), ">= 1.0": (7, -9), ">= 2.0": (7, 5), ">= 3.0": (7, 4)}.get(r["Sharpe_Limit"], (6, 4))
             ax2.annotate(f"4T {r['Sharpe_Limit']}", (r["IS_Sharpe"], r["OOS_Sharpe"]),
-                         xytext=(6, 4), textcoords="offset points", fontsize=8.0, fontweight="bold", color=TEXT_MAIN)
+                         xytext=is_oos_off, textcoords="offset points", fontsize=8.0, fontweight="bold", color=TEXT_MAIN)
 
     ax2.set_xlabel("In-Sample Daily Sharpe (First Half: 2023-2024)")
     ax2.set_ylabel("Out-of-Sample Daily Sharpe (Second Half: 2025-2026)")
@@ -963,7 +972,7 @@ def build_interactive_html_dashboard(bundle: dict[str, Any], out_path: Path) -> 
     fig1 = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.68, 0.32], vertical_spacing=0.07,
                          subplot_titles=("Compounded $10,000 Wealth Growth (Click Legend to Toggle)", "Daily Drawdown (%)"))
     traces_1 = [
-        ("GRAND CHAMPION: 4T Limit>=2.0 + VT24% (Sh 1.29)", grand_champ.dollar_equity, grand_champ.drawdown_curve, GOLD, "solid"),
+        (f"GRAND CHAMPION: 4T Limit>=2.0 Downside VT20% (Sh {grand_champ.metrics['Sharpe']:.2f})", grand_champ.dollar_equity, grand_champ.drawdown_curve, GOLD, "solid"),
         ("Core: SkipSharpe 12-1 Top 10 (Sh 1.06)", bucket_results[core_key].dollar_equity, bucket_results[core_key].drawdown_curve, CYAN, "solid"),
         ("Risk-Managed: Top 10 + 20% VolTgt (Sh 1.13)", vol_res.dollar_equity, vol_res.drawdown_curve, EMERALD, "solid"),
         ("Pure Stocks (No ETFs)", bucket_results[pure_key].dollar_equity, bucket_results[pure_key].drawdown_curve, VIOLET, "solid"),
@@ -1190,6 +1199,11 @@ def build_interactive_html_dashboard(bundle: dict[str, Any], out_path: Path) -> 
     gm = grand_champ.metrics
     cm = core_res.metrics
     vm = vol_res.metrics
+    acc = bundle.get("accelerator")
+    acc_label = acc.summary if acc else "Parallel GPU/CPU"
+    t25_res = next(r for r in tier_results.values() if r.config.tier_label == ">= 2.5" and r.config.objective == "Max Sharpe")
+    t30_res = next(r for r in tier_results.values() if r.config.tier_label == ">= 3.0" and r.config.objective == "Max Sharpe")
+    rob_count = int(((sweep_df["IS_Sharpe"] >= 0.85) & (sweep_df["OOS_Sharpe"] >= 0.85) & (sweep_df["Avg_Pos"] >= 1.5)).sum())
     best_hl = hl.loc[hl["Info_Ratio"].idxmax()]
     not_held_runner = bucket_results["Not Held (Runner-Ups): Ranks #11-#20"].metrics
 
@@ -1259,24 +1273,24 @@ def build_interactive_html_dashboard(bundle: dict[str, Any], out_path: Path) -> 
 <body>
 <header>
   <h1>Sharpe Research, Buy/Hold/Sell Limits &amp; Compounding Dashboard</h1>
-  <p>Survivorship-bias-free US Equity Universe ({audit.start_date} &rarr; {audit.end_date} | {audit.total_days:,} trading days | {len(sweep_df):,} Parallel Backtests Evaluated) &bull; Realistic 1-Day Lag, Turnover Costs &amp; 4-Tranche Execution</p>
+  <p>Survivorship-bias-free US Equity Universe ({audit.start_date} &rarr; {audit.end_date} | {audit.total_days:,} trading days | {len(sweep_df):,} Parallel Backtests Evaluated) &bull; {html.escape(acc_label)}</p>
 </header>
 <div class="container">
   <div class="kpi-grid">
     <div class="kpi gold-box">
-      <div class="lbl">Grand Champion (4T Limit &ge; 2.0)</div>
+      <div class="lbl">Grand Champion (4T Limit &ge; 2.0 Downside VT)</div>
       <div class="val gold">${gm['Final_Dollars']:,.0f}</div>
       <div class="sub">CAGR {gm['CAGR']:+.1%} | Sharpe {gm['Sharpe']:.2f} | Sortino {gm['Sortino']:.2f} (IS {gm['IS_Sharpe']:.2f} / OOS {gm['OOS_Sharpe']:.2f})</div>
     </div>
     <div class="kpi">
-      <div class="lbl">Limit &ge; 2.5 Max-Sharpe (4T)</div>
-      <div class="val emerald">${tier_results['Limit >= 2.5 | Max-Sharpe (4T Skip12-1 Top10 + VT20%)'].metrics['Final_Dollars']:,.0f}</div>
-      <div class="sub">Sharpe {tier_results['Limit >= 2.5 | Max-Sharpe (4T Skip12-1 Top10 + VT20%)'].metrics['Sharpe']:.2f} | MDD {tier_results['Limit >= 2.5 | Max-Sharpe (4T Skip12-1 Top10 + VT20%)'].metrics['Max_Drawdown']:.1%} | 33% T-Bill Cash</div>
+      <div class="lbl">Limit &ge; 2.5 Max-Sharpe (4T Downside VT)</div>
+      <div class="val emerald">${t25_res.metrics['Final_Dollars']:,.0f}</div>
+      <div class="sub">Sharpe {t25_res.metrics['Sharpe']:.2f} | MDD {t25_res.metrics['Max_Drawdown']:.1%} | {t25_res.metrics['Avg_Cash_Pct']:.0%} T-Bill Cash</div>
     </div>
     <div class="kpi">
       <div class="lbl">Limit &ge; 3.0 Cash-Shield (4T)</div>
-      <div class="val violet">${tier_results['Limit >= 3.0 | Max-Sharpe Cash-Shield (4T FastMulti + VT18%)'].metrics['Final_Dollars']:,.0f}</div>
-      <div class="sub">Sharpe {tier_results['Limit >= 3.0 | Max-Sharpe Cash-Shield (4T FastMulti + VT18%)'].metrics['Sharpe']:.2f} | MDD {tier_results['Limit >= 3.0 | Max-Sharpe Cash-Shield (4T FastMulti + VT18%)'].metrics['Max_Drawdown']:.1%} | 43% T-Bill Cash</div>
+      <div class="val violet">${t30_res.metrics['Final_Dollars']:,.0f}</div>
+      <div class="sub">Sharpe {t30_res.metrics['Sharpe']:.2f} | MDD {t30_res.metrics['Max_Drawdown']:.1%} | {t30_res.metrics['Avg_Cash_Pct']:.0%} T-Bill Cash</div>
     </div>
     <div class="kpi">
       <div class="lbl">SPY Benchmark ($10k &rarr;)</div>
@@ -1289,9 +1303,9 @@ def build_interactive_html_dashboard(bundle: dict[str, Any], out_path: Path) -> 
       <div class="sub">Grand Champion extra wealth beyond simple gain</div>
     </div>
     <div class="kpi">
-      <div class="lbl">16-Core Research Sweep</div>
+      <div class="lbl">GPU Parallel Research Sweep</div>
       <div class="val cyan">{len(sweep_df):,}</div>
-      <div class="sub">Full daily backtests | 2,147 robust (IS &amp; OOS &ge; 0.85)</div>
+      <div class="sub">Full 4Y daily backtests | {rob_count:,} robust (IS &amp; OOS &ge; 0.85)</div>
     </div>
   </div>
 

@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from accelerator import detect_accelerator
 from backtest_engine import (
     DEFAULT_ANNUAL_RF,
     TRADING_DAYS,
@@ -74,10 +75,12 @@ def main() -> None:
     args = parse_args()
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
-    # 1. Load market data via upgraded Parquet + Massive API client
-    print("=" * 80)
+    # 1. Hardware accelerator check + load market data via upgraded Parquet + Massive API client
+    acc = detect_accelerator()
+    print("=" * 84)
     print("  SHARPE RESEARCH, BUY/HOLD/SELL SHARPE-LIMIT OPTIMIZER & COMPOUNDING SUITE")
-    print("=" * 80)
+    print(f"  [Compute] {acc.summary}")
+    print("=" * 84)
     client = MassiveDataClient()
     if args.fetch_metadata:
         client.fetch_ticker_metadata()
@@ -115,7 +118,7 @@ def main() -> None:
         initial_capital=args.capital, slippage_bps=args.slippage_bps,
         execution_lag=args.lag, annual_rf=args.rf,
     )
-    grand_champ_key = "Limit >= 2.0 | GRAND CHAMPION Max-Sharpe (4T Skip12-1 + VT24%)"
+    grand_champ_key = "Limit >= 2.0 | GRAND CHAMPION Max-Sharpe (4T Skip12-1 + Downside VT20%)"
     grand_champ = tier_results[grand_champ_key]
 
     # Load or run 16-Core Numba Parallel Research Sweep (24,750 strategies)
@@ -202,7 +205,7 @@ def main() -> None:
         initial_capital=args.capital,
         monthly_contribution=args.monthly_dca,
         years=10,
-        n_sims=1000,
+        n_sims=100_000,
         block_size=10,
         haircut_annual=0.25,
     )
@@ -249,6 +252,7 @@ def main() -> None:
 
     # 9. Build all 11 Charts + 7-Tab Interactive HTML Dashboard
     bundle = {
+        "accelerator": acc,
         "audit": audit,
         "initial_capital": args.capital,
         "monthly_dca": args.monthly_dca,
