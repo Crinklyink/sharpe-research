@@ -1,13 +1,14 @@
 """
-Fast Standalone CLI Order Ticket & Portfolio Position Sizer (v8.0 Institutional-Verified GPU Suite).
+Fast Standalone CLI Order Ticket & Portfolio Position Sizer (v8.5 High-Calmar & Institutional GPU Suite).
 
 Usage:
-    python trade_signals.py --ensemble drp --capital 25000          # ZERO-OPT DUAL v7/v8 (1.92 Sh, REAL VWAP 1.91, -11.1% MDD!)
-    python trade_signals.py --ensemble crash-shield --capital 25000 # ZERO-OPT CRASH-SHIELD v8.0 (5d Asym Brake, -10.4% MDD!)
-    python trade_signals.py --ensemble apex-drp --capital 25000     # APEX-DUAL Balanced (1.86 Sh, +59.3% CAGR, WorstYr 1.28!)
-    python trade_signals.py --ensemble turbo-drp --capital 25000    # TURBO-DUAL Growth (1.70 Sh, +77.1% CAGR, 3.16 Calmar!)
-    python trade_signals.py --ensemble turbo3 --capital 25000       # TURBO-3 EQUAL-VAR (0-Opt +93.7% CAGR, $128k Unlevered!)
-    python trade_signals.py --capital 25000 --sharpe-limit 2.0 --hold-limit 1.5 --stop-pct 0.15  # Single-Tier Mode
+    python trade_signals.py --ensemble turbo4-shield --capital 25000                  # 1.0x Cash: +67.4% CAGR, 1.87 Sh, 4.73 Cal, -14.3% DD!
+    python trade_signals.py --ensemble turbo4-shield --capital 25000 --leverage 1.38  # 1.38x Margin: +95.1% CAGR, 1.85 Sh, 4.76 Cal, -20.0% DD!
+    python trade_signals.py --ensemble drp --capital 25000                            # ZERO-OPT DUAL (1.92 Sh, REAL VWAP 1.91, -11.1% DD!)
+    python trade_signals.py --ensemble crash-shield --capital 25000                   # CRASH-SHIELD v8.0 (5d Asym Brake, -10.4% DD!)
+    python trade_signals.py --ensemble apex-drp --capital 25000                       # APEX-DUAL Balanced (1.86 Sh, +59.3% CAGR, WorstYr 1.28!)
+    python trade_signals.py --ensemble turbo-drp --capital 25000                      # TURBO-DUAL Growth (1.70 Sh, +77.1% CAGR, 3.16 Calmar!)
+    python trade_signals.py --ensemble turbo3 --capital 25000                         # TURBO-3 EQUAL-VAR (0-Opt +93.7% CAGR, $128k Unlevered!)
 """
 
 from __future__ import annotations
@@ -50,6 +51,8 @@ ENSEMBLE_ALIAS_MAP = {
     "apex-dual": "APEX-DUAL v7.0 DYNAMIC SUPER-ENSEMBLE (Balanced)",
     "turbo-drp": "TURBO-DUAL v7.0 DYNAMIC GROWTH (High-Return)",
     "turbo-dual": "TURBO-DUAL v7.0 DYNAMIC GROWTH (High-Return)",
+    "turbo4-shield": "TURBO-4 SHIELD v8.5 (S1-3+S7 VT22%, 4.73 Calmar!)",
+    "turbo4": "TURBO-4 SHIELD v8.5 (S1-3+S7 VT22%, 4.73 Calmar!)",
     "turbo3": "TURBO-3 EQUAL-VAR v7.0 (0-Opt Max-Return 1.0x)",
     "v6-drp": "v6.0 ZERO-OPT ADAPTIVE (Baseline 1.85 Sh)",
     "v5-drp": "v5.0 ZERO-OPT DYN-DRP (Baseline 1.69 Sh)",

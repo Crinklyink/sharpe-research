@@ -318,7 +318,7 @@ def main() -> None:
     }
 
     if not args.no_charts:
-        print("[Charts] Generating 15 high-DPI research PNGs & 9-tab interactive Plotly HTML dashboard...")
+        print("[Charts] Generating 16 high-DPI research PNGs & 9-tab interactive Plotly HTML dashboard...")
         chart_paths = generate_all_static_charts(bundle, CHARTS_DIR)
         dash_path = build_interactive_html_dashboard(bundle, REPORTS_DIR / "sharpe_research_dashboard.html")
         print(f"[Charts] Saved {len(chart_paths)} PNGs in {CHARTS_DIR}/ and dashboard at {dash_path}")

@@ -30,6 +30,8 @@ Quantitative research, native **11-Kernel OpenCL GPU discovery** (**AMD Radeon R
 | Super-Ensemble (`1.0×` Unlevered) | Engine Type | $10k End | CAGR | Daily Sharpe | Sortino | Calmar | Max DD | IS / OOS | REAL `VWAP` / `$25M` |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
 | **ZERO-OPT DUAL v7/v8 (All-7 Shield)** *(Max-Sharpe Champ)* | Dual-Adapt (`0` fitted wts) | **$39,773** | **+43.0%** | **1.92** | **3.06** | **3.88** | **-11.1%** | **1.71 / 2.12** | **1.91 / 1.86** |
+| **TURBO-4 SHIELD v8.5 (`1.0×` Cash — 4.73 Calmar!)** | `S1–S3 + S7` (`VT22%`) | **$73,023** | **+67.4%** | **1.87** | **3.27** | **4.73** | **-14.3%** | **1.32 / 2.40** | **1.84 / 1.83** |
+| **TURBO-4 SHIELD (`1.38×` Net `6.5%` Margin — ~100% / -20%!)** | `S1–S3 + S7` (`1.38×` Reg-T) | **$131,807** | **+95.1%** | **1.85** | **3.24** | **4.76** | **-20.0%** | **1.30 / 2.38** | **1.82 / 1.81** |
 | **APEX-DUAL v7/v8 BALANCED** *(100% Invested `VT=0%`)* | Dual-Adapt (8-Sleeve) | **$60,216** | **+59.3%** | **1.86** | **2.98** | **3.62** | **-16.4%** | **1.68 / 2.03** | **1.84 / 1.80** |
 | **ZERO-OPT CRASH-SHIELD v8.0** *(5d Asym Brake, NEW)* | v8.0 Crash-Shield (`0` wts) | **$36,486** | **+39.9%** | **1.85** | **2.95** | **3.85** | **-10.4%** | **1.60 / 2.10** | — |
 | **GPU BLIND WALK-FORWARD DYNAMIC** *(IS 2023–24 ONLY!)* | Kernel 7 Blind WF (`50M`) | **$65,628** | **+62.9%** | **1.82** | **2.83** | **3.39** | **-18.5%** | **2.01 / 1.63** | — |
@@ -41,7 +43,10 @@ Quantitative research, native **11-Kernel OpenCL GPU discovery** (**AMD Radeon R
 
 ---
 
-## Visual Highlights (15 Publication-Grade Charts)
+## Visual Highlights (16 Publication-Grade Charts)
+
+### NEW (v8.5) High-CAGR (`~100%`) / Low-Downside (`<= -20%` MDD) Frontier: `1.0×` Cash (`+67.4%` / `-14.3%`) vs `1.38×` Net Margin (`+95.1%` / `-20.0%`)
+![High-CAGR Low-Downside Frontier](reports/charts/16_high_cagr_low_dd_frontier.png)
 
 ### NEW (v8.0) Institutional Reality Proof: 20-Year Crashes (`2007–2026`), REAL Open/VWAP Fills, `$25M` Capacity, 10× Slippage & Tax Drag
 ![v8.0 Institutional Reality Proof](reports/charts/15_v8_institutional_torture_and_20y_cycles.png)
@@ -103,11 +108,12 @@ Quantitative research, native **11-Kernel OpenCL GPU discovery** (**AMD Radeon R
    ```
 3. **Print Today's Live Unified Multi-Asset Order Ticket (Equities + Crisis-Alpha ETFs + T-Bill Vol-Brake):**
    ```bash
-   python trade_signals.py --ensemble drp --capital 25000          # ZERO-OPT DUAL (1.92 Sh, REAL VWAP 1.91, -11.1% MDD!)
-   python trade_signals.py --ensemble crash-shield --capital 25000 # v8.0 CRASH-SHIELD (5d Asym Brake, -10.4% MDD!)
-   python trade_signals.py --ensemble apex-drp --capital 25000     # APEX-DUAL Balanced (1.86 Sh, +59.3% CAGR, WorstYr 1.28!)
-   python trade_signals.py --ensemble turbo-drp --capital 25000    # TURBO-DUAL Growth (1.70 Sh, +77.1% CAGR, 3.16 Calmar!)
-   python trade_signals.py --ensemble turbo3 --capital 25000       # TURBO-3 EQUAL-VAR (0-Opt +93.7% CAGR, $128k Unlevered!)
+   python trade_signals.py --ensemble turbo4-shield --capital 25000                  # 1.0x Cash: +67.4% CAGR, 1.87 Sh, 4.73 Cal, -14.3% DD!
+   python trade_signals.py --ensemble turbo4-shield --capital 25000 --leverage 1.38  # 1.38x Margin: +95.1% CAGR, 1.85 Sh, 4.76 Cal, -20.0% DD!
+   python trade_signals.py --ensemble drp --capital 25000                            # ZERO-OPT DUAL (1.92 Sh, REAL VWAP 1.91, -11.1% MDD!)
+   python trade_signals.py --ensemble crash-shield --capital 25000                   # v8.0 CRASH-SHIELD (5d Asym Brake, -10.4% MDD!)
+   python trade_signals.py --ensemble apex-drp --capital 25000                       # APEX-DUAL Balanced (1.86 Sh, +59.3% CAGR, WorstYr 1.28!)
+   python trade_signals.py --ensemble turbo-drp --capital 25000                      # TURBO-DUAL Growth (1.70 Sh, +77.1% CAGR, 3.16 Calmar!)
    ```
 4. **Run the v8.0 Institutional Torture & 20-Year Multi-Cycle Audits + RX 7900 XT MEGACOOK:**
    ```bash

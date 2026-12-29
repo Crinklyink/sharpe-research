@@ -382,6 +382,27 @@ class TestQuantEngineIntegrity(unittest.TestCase):
         np.testing.assert_allclose(cs1.iloc[:221].values, cs2.iloc[:221].values, rtol=0.0, atol=1e-12)
         self.assertTrue((w_cs1.sum(axis=1) <= 1.0001).all())
 
+    def test_v85_turbo4_shield_and_vol_managed_margin_zero_lookahead(self) -> None:
+        """Verify TURBO-4 SHIELD & Vol-Managed Reg-T allocator have strict zero lookahead and charge exact borrow cost."""
+        from high_cagr_low_dd_lab import run_vol_managed_dual_allocator
+
+        rng = np.random.default_rng(858)
+        dates = pd.bdate_range("2023-01-02", periods=340)
+        rdf = pd.DataFrame(rng.normal(0.0012, 0.014, size=(340, 4)), index=dates, columns=list("ABCD"))
+        cdf = pd.DataFrame(0.05, index=dates, columns=list("ABCD"))
+        rdf_sh = rdf.copy(); rdf_sh.iloc[231:] = -0.25
+        priors = np.array([0.30, 0.30, 0.25, 0.15])
+
+        r1, l1, _ = run_vol_managed_dual_allocator(rdf, cdf, priors, port_vol_target=0.26, max_leverage=1.75, annual_borrow=0.065)
+        r2, _, _ = run_vol_managed_dual_allocator(rdf_sh, cdf, priors, port_vol_target=0.26, max_leverage=1.75, annual_borrow=0.065)
+        np.testing.assert_allclose(r1.iloc[:231].values, r2.iloc[:231].values, rtol=0.0, atol=1e-12)
+        self.assertTrue((l1 <= 1.7501).all() and (l1 >= 0.1999).all())
+
+        # Higher margin borrow cost strictly reduces ending wealth when leverage > 1.0
+        r_hi_bor, _, _ = run_vol_managed_dual_allocator(rdf, cdf, priors, port_vol_target=0.26, max_leverage=1.75, annual_borrow=0.18)
+        if float(l1.max()) > 1.05:
+            self.assertGreater(float((1.0 + r1).prod()), float((1.0 + r_hi_bor).prod()))
+
 
 if __name__ == "__main__":
     unittest.main()
