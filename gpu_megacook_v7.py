@@ -149,7 +149,8 @@ def build_v7_dynamic_feature_cubes(
     for t in range(45, T):
         win = R[t - 45 : t]
         # Pairwise correlation matrix across sleeves
-        c_mat = np.corrcoef(win, rowvar=False)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            c_mat = np.corrcoef(win, rowvar=False)
         c_mat = np.nan_to_num(c_mat, nan=0.35)
         # Mean off-diagonal correlation per sleeve
         mean_c = (c_mat.sum(axis=1) - np.diag(c_mat)) / max(1, M - 1)

@@ -123,8 +123,8 @@ def main() -> None:
     grand_champ_key = "Limit >= 2.0 | GRAND CHAMPION Max-Sharpe (4T Skip12-1 + Downside VT20%)"
     grand_champ = tier_results[grand_champ_key]
 
-    # 3B. v7.0 MULTI-ASSET 8-SLEEVE DUAL-HORIZON ADAPTIVE & DUAL GPU DISCOVERY (500M Static + 50M Dynamic)
-    print("[Ensemble] Running v7.0 8-Sleeve Dual-Horizon Adaptive Risk-Parity + 500M Static & 50M Dynamic GPU Discovery...")
+    # 3B. v8.0 MULTI-ASSET 8-SLEEVE DUAL-HORIZON ADAPTIVE, CRASH-SHIELD & 11-KERNEL GPU DISCOVERY
+    print("[Ensemble] Running v8.0 8-Sleeve Dual-Horizon Adaptive, Crash-Shield, Kernel 11 Blind Q-WF & 550M GPU Discovery...")
     ensemble_bundle = run_gpu_ensemble_suite(
         closes, rets, vol_60, signal_bank, log_r12, log_r6, clean_mask,
         initial_capital=args.capital, slippage_bps=args.slippage_bps,
@@ -318,7 +318,7 @@ def main() -> None:
     }
 
     if not args.no_charts:
-        print("[Charts] Generating 14 high-DPI research PNGs & 8-tab interactive Plotly HTML dashboard...")
+        print("[Charts] Generating 15 high-DPI research PNGs & 9-tab interactive Plotly HTML dashboard...")
         chart_paths = generate_all_static_charts(bundle, CHARTS_DIR)
         dash_path = build_interactive_html_dashboard(bundle, REPORTS_DIR / "sharpe_research_dashboard.html")
         print(f"[Charts] Saved {len(chart_paths)} PNGs in {CHARTS_DIR}/ and dashboard at {dash_path}")
@@ -326,8 +326,8 @@ def main() -> None:
     # 10. Print Executive Console Summary
     print("\n" + "=" * 106)
     print(
-        f"  v7.0 MULTI-ASSET DUAL-HORIZON ADAPTIVE & GPU DISCOVERY "
-        f"({ensemble_bundle['gpu_n_evaluated']/1e6:.0f}M Static + {ensemble_bundle.get('gpu_dyn_n_evaluated', 0)/1e6:.0f}M Dynamic GPU Evals)"
+        f"  v8.0 INSTITUTIONAL-VERIFIED DUAL-HORIZON ADAPTIVE & 11-KERNEL GPU DISCOVERY "
+        f"({ensemble_bundle['gpu_n_evaluated']/1e6:.0f}M Static + {ensemble_bundle.get('gpu_dyn_n_evaluated', 0)/1e6:.0f}M Dynamic + Kernel 11 Q-WF)"
     )
     print("=" * 106)
     print(f"{'Ensemble':<56} | {'$10k End':>9} | {'CAGR':>6} | {'Sharpe':>6} | {'Sort':>5} | {'MDD':>6} | {'IS/OOS':>11} | {'Cash':>4}")
@@ -383,7 +383,7 @@ def main() -> None:
         at_disp["Target_Dollars"] = at_disp["Target_Dollars"].map(lambda x: f"${x:,.0f}" if x > 0 else "-")
         print(at_disp.to_string(index=False))
 
-    print(f"\nCompleted full upgraded v7.0 Dual-Horizon Adaptive & GPU Discovery pipeline in {time.time() - t_start:.1f}s.")
+    print(f"\nCompleted full upgraded v8.0 Institutional-Verified 11-Kernel GPU pipeline in {time.time() - t_start:.1f}s.")
 
 
 if __name__ == "__main__":

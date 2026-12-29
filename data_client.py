@@ -18,7 +18,9 @@ from __future__ import annotations
 import json
 import os
 import random
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -133,6 +135,10 @@ class MassiveDataClient:
 
         self.closes_path = self.data_dir / "closes.parquet"
         self.volumes_path = self.data_dir / "volumes.parquet"
+        self.opens_path = self.data_dir / "opens.parquet"
+        self.highs_path = self.data_dir / "highs.parquet"
+        self.lows_path = self.data_dir / "lows.parquet"
+        self.vwaps_path = self.data_dir / "vwaps.parquet"
         self.meta_path = self.data_dir / "cache_meta.json"
         self.ticker_meta_path = self.data_dir / "ticker_metadata.parquet"
 
@@ -473,6 +479,109 @@ class MassiveDataClient:
             cache_source=cache_source,
         )
         return closes, volumes, audit
+
+    def load_or_fetch_ohlcv_extras(
+        self,
+        closes: pd.DataFrame,
+        max_workers: int = 8,
+    ) -> dict[str, pd.DataFrame]:
+        """
+        Load cached `opens`, `highs`, `lows`, `vwaps` Parquet matrices aligned to `closes`
+        (or fetch them concurrently once from Massive grouped daily bars for the active universe).
+        Enables true Next-Day Open/VWAP execution testing, intraday Low stops, Garman-Klass vol,
+        Overnight vs Intraday momentum (Lou-Polk-Skouras 2019), and Chaikin CLV accumulation!
+        """
+        paths = {
+            "opens": self.opens_path,
+            "highs": self.highs_path,
+            "lows": self.lows_path,
+            "vwaps": self.vwaps_path,
+        }
+        keep_cols = list(closes.columns)
+        keep_set = set(keep_cols)
+        target_dates = [ts.date() for ts in closes.index]
+
+        if all(p.exists() for p in paths.values()):
+            existing = {k: pd.read_parquet(p) for k, p in paths.items()}
+            if len(existing["opens"]) >= len(closes) - 2 and set(keep_cols).issubset(existing["opens"].columns):
+                return {k: df.reindex(index=closes.index, columns=keep_cols).astype("float64") for k, df in existing.items()}
+
+        if not self.api_key:
+            raise RuntimeError("MASSIVE_API_KEY required to pull OHLCV extras.")
+
+        print(f"[OHLCV] Fetching Open/High/Low/VWAP for {len(target_dates):,} dates ({len(keep_cols):,} active tickers) via {max_workers} workers...")
+        t0 = time.time()
+        tls = threading.local()
+
+        def _get_session() -> requests.Session:
+            if not hasattr(tls, "sess"):
+                s = requests.Session()
+                s.headers.update({"User-Agent": "SharpeResearchEngine/3.0"})
+                tls.sess = s
+            return tls.sess
+
+        def _fetch_one(d: date) -> tuple[date, dict, dict, dict, dict]:
+            url = f"{BASE_URL}/v2/aggs/grouped/locale/us/market/stocks/{d.isoformat()}"
+            params = {"adjusted": "true", "include_otc": str(self.include_otc).lower(), "apiKey": self.api_key}
+            sess = _get_session()
+            for attempt in range(1, self.max_retries + 1):
+                try:
+                    resp = sess.get(url, params=params, timeout=30)
+                    if resp.status_code == 429:
+                        ra = resp.headers.get("Retry-After")
+                        wait = float(ra) if ra and ra.isdigit() else min(20.0, 2.0 * attempt)
+                        time.sleep(wait + random.uniform(0.1, 0.5))
+                        continue
+                    if resp.status_code >= 500:
+                        time.sleep(min(10.0, 1.5 * attempt))
+                        continue
+                    js = resp.json()
+                    if js.get("status") not in ("OK", "DELAYED"):
+                        return d, {}, {}, {}, {}
+                    o_d, h_d, l_d, vw_d = {}, {}, {}, {}
+                    for bar in js.get("results", []):
+                        sym = bar.get("T", "")
+                        if sym in keep_set:
+                            o_d[sym] = float(bar.get("o", np.nan))
+                            h_d[sym] = float(bar.get("h", np.nan))
+                            l_d[sym] = float(bar.get("l", np.nan))
+                            vw_d[sym] = float(bar.get("vw", bar.get("c", np.nan)))
+                    return d, o_d, h_d, l_d, vw_d
+                except Exception:
+                    if attempt == self.max_retries:
+                        return d, {}, {}, {}, {}
+                    time.sleep(min(10.0, 1.5 * attempt))
+            return d, {}, {}, {}, {}
+
+        n_d = len(target_dates)
+        n_c = len(keep_cols)
+        col_pos = {c: i for i, c in enumerate(keep_cols)}
+        date_pos = {d: i for i, d in enumerate(target_dates)}
+        arrs = {k: np.full((n_d, n_c), np.nan, dtype=np.float32) for k in ("opens", "highs", "lows", "vwaps")}
+
+        done = 0
+        with ThreadPoolExecutor(max_workers=max_workers) as ex:
+            futs = [ex.submit(_fetch_one, d) for d in target_dates]
+            for fut in as_completed(futs):
+                d, o_d, h_d, l_d, vw_d = fut.result()
+                ri = date_pos[d]
+                for sym, val in o_d.items():
+                    ci = col_pos[sym]
+                    arrs["opens"][ri, ci] = val
+                    arrs["highs"][ri, ci] = h_d[sym]
+                    arrs["lows"][ri, ci] = l_d[sym]
+                    arrs["vwaps"][ri, ci] = vw_d[sym]
+                done += 1
+                if done % 200 == 0 or done == n_d:
+                    print(f"  [OHLCV] {done:,}/{n_d:,} dates fetched ({time.time() - t0:.1f}s)...", flush=True)
+
+        out_dfs = {}
+        for k, p in paths.items():
+            df_k = pd.DataFrame(arrs[k], index=closes.index, columns=keep_cols)
+            df_k.to_parquet(p, compression="snappy")
+            out_dfs[k] = df_k.astype("float64")
+        print(f"[OHLCV] Saved opens/highs/lows/vwaps Parquet matrices in {time.time() - t0:.1f}s!")
+        return out_dfs
 
 
 def build_eligibility_mask(

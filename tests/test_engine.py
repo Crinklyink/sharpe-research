@@ -296,6 +296,92 @@ class TestQuantEngineIntegrity(unittest.TestCase):
             if out is not None:
                 self.assertTrue(np.isfinite(out[-1]).all(), f"Kernel 9 mode={mode} produced NaN/Inf on valid data")
 
+    def test_v8_kernel10_ohlcv_microstructure_and_garman_klass_parity(self) -> None:
+        """Verify OpenCL Kernel 10 Garman-Klass range vol matches exact analytical formula and OHLCV modes are finite."""
+        from accelerator import gpu_ohlcv_microstructure_factor
+
+        rng = np.random.default_rng(108)
+        T, N = 280, 16
+        c = 100.0 * np.cumprod(1.0 + rng.normal(0.0006, 0.014, size=(T, N)), axis=0)
+        o = c * np.exp(rng.normal(0.0, 0.005, size=(T, N)))
+        hi = np.maximum(o, c) * (1.0 + np.abs(rng.normal(0.008, 0.004, size=(T, N))))
+        lo = np.minimum(o, c) * (1.0 - np.abs(rng.normal(0.008, 0.004, size=(T, N))))
+        v = rng.uniform(500_000, 3_000_000, size=(T, N))
+
+        gk = gpu_ohlcv_microstructure_factor(o, hi, lo, c, v, lookback=60, skip_days=0, min_periods=45, daily_rf=0.0, mode="garman_klass_vol")
+        if gk is not None:
+            # Exact analytical Garman-Klass check on last day
+            hl = np.log(hi[-60:] / lo[-60:])
+            co = np.log(c[-60:] / o[-60:])
+            gk_var = np.mean(0.5 * hl * hl - (2.0 * np.log(2.0) - 1.0) * co * co, axis=0)
+            gk_ref = np.sqrt(np.maximum(gk_var, 1e-10) * 252.0)
+            np.testing.assert_allclose(gk[-1], gk_ref, rtol=1e-3, atol=1e-3)
+
+            for m in ("overnight_sharpe", "intraday_sharpe", "chaikin_clv_sharpe", "overnight_dominance", "range_efficiency"):
+                out = gpu_ohlcv_microstructure_factor(o, hi, lo, c, v, lookback=126, skip_days=10, min_periods=90, daily_rf=0.00017, mode=m)
+                self.assertIsNotNone(out)
+                self.assertTrue(np.isfinite(out[-1]).all(), f"Kernel 10 mode={m} produced non-finite value")
+
+    def test_v8_kernel11_rolling_purged_walkforward_zero_lookahead(self) -> None:
+        """Verify Kernel 11 Rolling Purged Walk-Forward has STRICT zero lookahead on shocked future quarters."""
+        from gpu_megacook_v7 import build_v7_dynamic_feature_cubes
+        from multi_cycle_20y_and_walkforward import run_rolling_purged_walkforward_meta
+
+        rng = np.random.default_rng(111)
+        dates = pd.bdate_range("2023-01-02", periods=420)
+        ret_df = pd.DataFrame(rng.normal(0.001, 0.012, size=(420, 4)), index=dates, columns=["A", "B", "C", "D"])
+        ret_shock = ret_df.copy()
+        ret_shock.iloc[330:] = -0.25  # Violent future crash after day 330
+
+        rc1, mc1 = build_v7_dynamic_feature_cubes(ret_df, execution_lag=1)
+        rc2, mc2 = build_v7_dynamic_feature_cubes(ret_shock, execution_lag=1)
+        s1, w1, info1 = run_rolling_purged_walkforward_meta(ret_df, rc1, mc1, min_train_days=200, step_days=50, purge_days=5, top_k_centroid=10, zero_opt_only=True)
+        s2, _, _ = run_rolling_purged_walkforward_meta(ret_shock, rc2, mc2, min_train_days=200, step_days=50, purge_days=5, top_k_centroid=10, zero_opt_only=True)
+
+        cut_dt = dates[329]
+        np.testing.assert_allclose(s1.loc[:cut_dt].values, s2.loc[:cut_dt].values, rtol=0.0, atol=1e-12)
+        self.assertGreaterEqual(info1["n_quarters"], 3)
+        self.assertTrue((w1.sum(axis=1) <= 1.0001).all())
+
+    def test_v8_realistic_fill_parity_aum_impact_and_crash_brake_zero_lookahead(self) -> None:
+        """Verify realistic fill Close(t+1) matches run_bhs_strategy, AUM impact reduces wealth, and Crash-Shield has zero lookahead."""
+        from institutional_torture_lab import run_realistic_fill_sleeve
+
+        closes, volumes = _make_synthetic_market(n_days=360, n_stocks=10, seed=2026)
+        rets = closes.pct_change(fill_method=None)
+        vol_60 = rets.rolling(60).std(ddof=1) * np.sqrt(252)
+        mask = build_eligibility_mask(closes, volumes, rets, min_ann_vol=0.05, max_ann_vol=2.0)
+        signals = compute_signal_library(closes, rets)
+        bank, lr12, lr6 = build_extended_signal_bank(closes, rets, signals, mask)
+        cfg = BHSConfig(
+            name="v8_fill_test", tier_label=">= 1.0", objective="Fill Parity",
+            gate_signal="SkipSharpe_12m1m", ranker="Sharpe2_x_Ret12",
+            buy_sharpe_min=0.5, hold_sharpe_min=0.2, rebalance_days=10, top_n=3, hold_rank_buffer=5,
+            weighting="InvVol", max_pos_weight=0.40, vol_target=0.20, vol_mode="downside", n_tranches=4,
+            slippage_bps=5.0, execution_lag=1,
+        )
+        align_dt = closes.index[252 + 12]
+        ref_sr = run_bhs_strategy(closes, rets, vol_60, bank, lr12, lr6, mask, cfg, align_start_date=align_dt).daily_returns
+        close_sr = run_realistic_fill_sleeve(closes, rets, volumes, vol_60, bank, lr12, lr6, mask, cfg, fill_prices=None, aum_dollars=0.0, base_slip_bps=5.0, align_start_date=align_dt)
+        np.testing.assert_allclose(close_sr.values, ref_sr.values, rtol=1e-5, atol=1e-6)
+
+        # Higher AUM square-root market impact strictly lowers compounded wealth
+        vwap_df = closes * 1.0
+        sr_small = run_realistic_fill_sleeve(closes, rets, volumes, vol_60, bank, lr12, lr6, mask, cfg, fill_prices=vwap_df, aum_dollars=10_000.0, align_start_date=align_dt)
+        sr_huge = run_realistic_fill_sleeve(closes, rets, volumes, vol_60, bank, lr12, lr6, mask, cfg, fill_prices=vwap_df, aum_dollars=500_000_000.0, align_start_date=align_dt)
+        self.assertGreater(float((1.0 + sr_small).prod()), float((1.0 + sr_huge).prod()))
+
+        # v8.0 Asymmetric Crash-Shield zero-lookahead check
+        rng = np.random.default_rng(808)
+        dates_cs = pd.bdate_range("2023-01-02", periods=320)
+        rdf_cs = pd.DataFrame(rng.normal(0.001, 0.015, size=(320, 4)), index=dates_cs, columns=list("ABCD"))
+        cdf_cs = pd.DataFrame(0.05, index=dates_cs, columns=list("ABCD"))
+        rdf_sh = rdf_cs.copy(); rdf_sh.iloc[221:] = -0.25
+        cs1, _, w_cs1 = run_dynamic_downside_risk_parity(rdf_cs, cdf_cs, 20, 1.5, 21, None, 5.0, 1, sortino_power=1.0, deadband=0.12, port_vol_target=0.15, risk_mode="total", dual_sortino=True, brake_check_days=5)
+        cs2, _, _ = run_dynamic_downside_risk_parity(rdf_sh, cdf_cs, 20, 1.5, 21, None, 5.0, 1, sortino_power=1.0, deadband=0.12, port_vol_target=0.15, risk_mode="total", dual_sortino=True, brake_check_days=5)
+        np.testing.assert_allclose(cs1.iloc[:221].values, cs2.iloc[:221].values, rtol=0.0, atol=1e-12)
+        self.assertTrue((w_cs1.sum(axis=1) <= 1.0001).all())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,12 +1,12 @@
 """
-Fast Standalone CLI Order Ticket & Portfolio Position Sizer (v7.0 GPU-Accelerated).
+Fast Standalone CLI Order Ticket & Portfolio Position Sizer (v8.0 Institutional-Verified GPU Suite).
 
 Usage:
-    python trade_signals.py --ensemble drp --capital 25000       # ZERO-OPT DUAL v7.0 (1.92 Sh, 3.06 Sort, -11.1% MDD!)
-    python trade_signals.py --ensemble apex-drp --capital 25000  # APEX-DUAL v7.0 Balanced (1.86 Sh, +59.3% CAGR, WorstYr 1.28!)
-    python trade_signals.py --ensemble turbo-drp --capital 25000 # TURBO-DUAL v7.0 Growth (1.70 Sh, +77.1% CAGR, 3.16 Calmar!)
-    python trade_signals.py --ensemble turbo3 --capital 25000    # TURBO-3 EQUAL-VAR v7.0 (0-Opt +93.7% CAGR, $128k Unlevered!)
-    python trade_signals.py --ensemble v6-drp --capital 25000    # v6.0 Baseline ZERO-OPT Adaptive (1.85 Sharpe, -10.2% MDD)
+    python trade_signals.py --ensemble drp --capital 25000          # ZERO-OPT DUAL v7/v8 (1.92 Sh, REAL VWAP 1.91, -11.1% MDD!)
+    python trade_signals.py --ensemble crash-shield --capital 25000 # ZERO-OPT CRASH-SHIELD v8.0 (5d Asym Brake, -10.4% MDD!)
+    python trade_signals.py --ensemble apex-drp --capital 25000     # APEX-DUAL Balanced (1.86 Sh, +59.3% CAGR, WorstYr 1.28!)
+    python trade_signals.py --ensemble turbo-drp --capital 25000    # TURBO-DUAL Growth (1.70 Sh, +77.1% CAGR, 3.16 Calmar!)
+    python trade_signals.py --ensemble turbo3 --capital 25000       # TURBO-3 EQUAL-VAR (0-Opt +93.7% CAGR, $128k Unlevered!)
     python trade_signals.py --capital 25000 --sharpe-limit 2.0 --hold-limit 1.5 --stop-pct 0.15  # Single-Tier Mode
 """
 
@@ -43,6 +43,7 @@ ENSEMBLE_ALIAS_MAP = {
     "drp": "ZERO-OPT DUAL v7.0 (7+SafeHaven 1.92 Sh!)",
     "dual": "ZERO-OPT DUAL v7.0 (7+SafeHaven 1.92 Sh!)",
     "adapt": "ZERO-OPT DUAL v7.0 (7+SafeHaven 1.92 Sh!)",
+    "crash-shield": "ZERO-OPT CRASH-SHIELD v8.0 (5d Asym Brake -10.4% DD)",
     "drp8": "ZERO-OPT DUAL v7.0 (8-Sleeve -10% DD Shield)",
     "adapt8": "ZERO-OPT DUAL v7.0 (8-Sleeve -10% DD Shield)",
     "apex-drp": "APEX-DUAL v7.0 DYNAMIC SUPER-ENSEMBLE (Balanced)",
@@ -119,6 +120,7 @@ def _run_ensemble_ticket(
             ret_df, cash_df, lookback=lb, power=pwr, rebal_days=reb_d, base_priors=priors_arr,
             sortino_window=s_win, sortino_power=s_pow, deadband=db, port_vol_target=p_vt,
             risk_mode=r_mode, dual_sortino=dual_s,
+            brake_check_days=5 if "CRASH-SHIELD" in full_name else 0,
         )
         live_w = w_hist.iloc[-1].values
         w_dict = {all_names[j]: float(live_w[j]) for j in range(len(all_names))}

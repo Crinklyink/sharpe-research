@@ -159,26 +159,27 @@ def main() -> None:
     c5.metric("Max Drawdown", f"{m['Max_Drawdown']:.1%}", f"Avg Cash {m['Avg_Cash_Pct']:.0%}")
     c6.metric("Daily Avg Return", f"{res.daily_returns.mean():+.3%}", f"Active Days {(res.cash_weight < 0.999).mean():.0%}")
 
-    tab1, tab2, tab3, tab4, tab5 = st.tabs([
-        "1. v7.0 Dual-Horizon Adaptive & GPU Lab",
+    tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
+        "1. v8.0 Dual-Horizon Adaptive & GPU Lab",
         "2. Custom Single-Sleeve Backtest",
         "3. Single-Sleeve BUY / HOLD / SELL",
         "4. GPU 200k-Path Monte Carlo",
         "5. Verified Ensembles & Tiers",
+        "6. v8.0 Institutional Torture & 20Y Proof",
     ])
 
     with tab1:
-        st.subheader("v7.0 8-Sleeve Dual-Horizon Adaptive Risk-Parity & GPU Discovery Lab (RX 7900 XT)")
+        st.subheader("v8.0 8-Sleeve Dual-Horizon Adaptive, Crash-Shield & 11-Kernel GPU Lab (RX 7900 XT)")
         s_cfgs, s_res, etf_map, s_ret_df, s_cash_df = load_eight_sleeves(closes, rets, vol_60, bank, lr12, lr6, clean_mask)
         s_names = list(s_ret_df.columns)
         mode_choice = st.radio(
-            "Select v7.0 Flagship Mode:",
+            "Select v8.0 / v7.0 Flagship Mode:",
             options=[
                 "ZERO-OPT DUAL v7.0 (7+SafeHaven 1.92 Sh!)",
+                "ZERO-OPT CRASH-SHIELD v8.0 (5d Asym Brake -10.4% DD)",
                 "APEX-DUAL v7.0 DYNAMIC SUPER-ENSEMBLE (Balanced)",
                 "TURBO-DUAL v7.0 DYNAMIC GROWTH (High-Return)",
                 "TURBO-3 EQUAL-VAR v7.0 (0-Opt Max-Return 1.0x)",
-                "v6.0 ZERO-OPT ADAPTIVE (Baseline 1.85 Sh)",
             ],
             index=0,
             horizontal=True,
@@ -194,6 +195,7 @@ def main() -> None:
                 s_ret_df, s_cash_df, lookback=lb, power=pwr, rebal_days=reb_d, base_priors=p_arr,
                 sortino_window=s_win, sortino_power=s_pow, deadband=db, port_vol_target=p_vt,
                 risk_mode=r_mode, dual_sortino=dual_s,
+                brake_check_days=5 if "CRASH-SHIELD" in mode_choice else 0,
             )
             w_arr = dyn_w_df.iloc[-1].values
             ecash = float(ens_cw.mean())
@@ -346,6 +348,23 @@ def main() -> None:
             st.dataframe(pd.read_csv(csv_p), use_container_width=True, hide_index=True)
         else:
             st.warning("Run `python main.py` once to precompute the full ensemble & tier summary CSVs.")
+
+    with tab6:
+        st.subheader("v8.0 10-Point Institutional Torture Audit & 20-Year Multi-Cycle Validation (2007–2026)")
+        t_csv = Path("reports/institutional_torture_audit.csv")
+        m20_csv = Path("reports/multi_cycle_20y_validation.csv")
+        b5_csv = Path("reports/full_5y_2022_bear_validation.csv")
+        if t_csv.exists():
+            st.markdown("#### 10-Point Execution Reality, AUM Capacity (`$10k -> $25M`), 10× Slippage & Anti-Overfit Audit")
+            st.dataframe(pd.read_csv(t_csv), use_container_width=True, hide_index=True)
+        if m20_csv.exists():
+            st.markdown("#### 20-Year Multi-Cycle Crash Validation (`2007–2026`: 2008 GFC, 2011 Euro, 2018 Q4, 2020 COVID, 2022 Bear)")
+            st.dataframe(pd.read_csv(m20_csv), use_container_width=True, hide_index=True)
+        if b5_csv.exists():
+            st.markdown("#### 5-Year 5,105-Stock Universe Including 2022 Rate-Hike Bear Market")
+            st.dataframe(pd.read_csv(b5_csv), use_container_width=True, hide_index=True)
+        if not t_csv.exists() and not m20_csv.exists():
+            st.info("Run `python institutional_torture_lab.py` and `python multi_cycle_20y_and_walkforward.py` to generate v8.0 institutional audit CSVs.")
 
 
 if __name__ == "__main__":
