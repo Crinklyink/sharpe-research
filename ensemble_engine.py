@@ -379,9 +379,13 @@ DYNAMIC_ENSEMBLE_SPECS: dict[str, tuple[str, int, float, int, list[float], int, 
         "v7.0 Balanced Priors + DVol20^1.5 x DualSort(42+126)^1.0 + 21d Reb + 12% DB (100% Invested VT=0%)",
         20, 1.50, 21, [0.22, 0.16, 0.16, 0.12, 0.12, 0.08, 0.07, 0.07], 0, 1.00, 0.12, 0.00, "downside", True,
     ),
-    "TURBO-4 SHIELD v8.5 (S1-3+S7 VT22%, 4.73 Calmar!)": (
-        "v8.5 High-Calmar Growth Shield: 30% S1 + 30% S2 + 25% S3 + 15% S7 SafeHaven + DVol20^1.5 x DualSort^0.75 + 21d + 12% DB + 22% Brake",
-        20, 1.50, 21, [0.30, 0.30, 0.25, 0.00, 0.00, 0.00, 0.15, 0.00], 0, 0.75, 0.12, 0.22, "downside", True,
+    "TURBO-6 SHIELD v9.0 (S1-5+S7 VT18%, 1.98 Sh / 4.86 Cal!)": (
+        "v9.0 Flagship Balanced High-Calmar: 22% S1 + 22% S2 + 18% S3 + 12% S4 + 11% S5 + 15% S7 + TotVol20^1.5 x DualSort^1.0 + 21d + 12% DB + 18% Brake",
+        20, 1.50, 21, [0.22, 0.22, 0.18, 0.12, 0.11, 0.00, 0.15, 0.00], 0, 1.00, 0.12, 0.18, "total", True,
+    ),
+    "TURBO-4 SHIELD v9.0 (S1-3+S7 VT20%, 1.93 Sh / 4.97 Cal!)": (
+        "v9.0 Max-Calmar Growth Shield: 30% S1 + 30% S2 + 25% S3 + 15% S7 SafeHaven + TotVol20^1.5 x DualSort^1.0 + 21d + 12% DB + 20% Brake",
+        20, 1.50, 21, [0.30, 0.30, 0.25, 0.00, 0.00, 0.00, 0.15, 0.00], 0, 1.00, 0.12, 0.20, "total", True,
     ),
     "TURBO-DUAL v7.0 DYNAMIC GROWTH (High-Return)": (
         "v7.0 Growth Priors + DVol20^1.5 x DualSort(42+126)^0.75 + 21d Reb + 12% DB (100% Invested VT=0%)",
@@ -600,7 +604,7 @@ def run_gpu_ensemble_suite(
         live_tag = "Dyn Live: " + ", ".join(f"{sleeve_names[j].split('_')[0]}:{live_w_vec[j]:.0%}" for j in range(M) if live_w_vec[j] >= 0.04)
         ens_rows.append({
             "Ensemble": d_name,
-            "Type": "v8.5 High-Calmar" if "v8.5" in d_name else ("v8.0 Crash-Shield" if "v8.0" in d_name else ("v7.0 Dual-Adapt" if "v7.0" in d_name else ("v6.0 Baseline" if "v6.0" in d_name else "v5.0 Baseline"))),
+            "Type": "v9.0 High-Calmar" if "v9.0" in d_name else ("v8.0 Crash-Shield" if "v8.0" in d_name else ("v7.0 Dual-Adapt" if "v7.0" in d_name else ("v6.0 Baseline" if "v6.0" in d_name else "v5.0 Baseline"))),
             "Final_Dollars": round(m["Final_Dollars"], 2),
             "Total_Return": m["Total_Return"],
             "CAGR": m["CAGR"],
@@ -757,7 +761,8 @@ def run_gpu_ensemble_suite(
     drp8_key = "ZERO-OPT DUAL v7.0 (8-Sleeve -10% DD Shield)"
     apex_drp_key = "APEX-DUAL v7.0 DYNAMIC SUPER-ENSEMBLE (Balanced)"
     turbo_drp_key = "TURBO-DUAL v7.0 DYNAMIC GROWTH (High-Return)"
-    turbo4_shield_key = "TURBO-4 SHIELD v8.5 (S1-3+S7 VT22%, 4.73 Calmar!)"
+    turbo6_shield_key = "TURBO-6 SHIELD v9.0 (S1-5+S7 VT18%, 1.98 Sh / 4.86 Cal!)"
+    turbo4_shield_key = "TURBO-4 SHIELD v9.0 (S1-3+S7 VT20%, 1.93 Sh / 4.97 Cal!)"
     turbo3_key = "TURBO-3 EQUAL-VAR v7.0 (0-Opt Max-Return 1.0x)"
     v6_drp7_key = "v6.0 ZERO-OPT ADAPTIVE (Baseline 1.85 Sh)"
     v5_drp7_key = "v5.0 ZERO-OPT DYN-DRP (Baseline 1.69 Sh)"
@@ -767,9 +772,14 @@ def run_gpu_ensemble_suite(
 
     margin_rows = []
     daily_borrow = (1.0 + 0.065) ** (1.0 / TRADING_DAYS) - 1.0
-    for e_key in (turbo4_shield_key, turbo_drp_key, apex_drp_key, drp7_key, turbo3_key):
+    for e_key in (turbo6_shield_key, turbo4_shield_key, turbo_drp_key, apex_drp_key, drp7_key, turbo3_key):
         base_sr = ensembles[e_key].daily_returns
-        lev_grid = (1.0, 1.25, 1.38, 1.50, 1.75) if e_key == turbo4_shield_key else (1.0, 1.25, 1.50, 1.75)
+        if e_key == turbo6_shield_key:
+            lev_grid = (1.0, 1.25, 1.50, 1.66, 1.75)
+        elif e_key == turbo4_shield_key:
+            lev_grid = (1.0, 1.25, 1.48, 1.60, 1.75)
+        else:
+            lev_grid = (1.0, 1.25, 1.50, 1.75)
         for lev in lev_grid:
             lev_r = lev * base_sr - max(0.0, lev - 1.0) * daily_borrow
             lm = compute_performance_metrics(lev_r, spy_returns=spy_rets, annual_rf=annual_rf, initial_capital=initial_capital)
@@ -832,6 +842,7 @@ def run_gpu_ensemble_suite(
         "drp8_key": drp8_key,
         "apex_drp_key": apex_drp_key,
         "turbo_drp_key": turbo_drp_key,
+        "turbo6_shield_key": turbo6_shield_key,
         "turbo4_shield_key": turbo4_shield_key,
         "turbo3_key": turbo3_key,
         "v6_drp7_key": v6_drp7_key,

@@ -173,9 +173,10 @@ def main() -> None:
         s_cfgs, s_res, etf_map, s_ret_df, s_cash_df = load_eight_sleeves(closes, rets, vol_60, bank, lr12, lr6, clean_mask)
         s_names = list(s_ret_df.columns)
         mode_choice = st.radio(
-            "Select v8.5 / v8.0 Flagship Mode:",
+            "Select v9.0 / v8.0 Flagship Mode:",
             options=[
-                "TURBO-4 SHIELD v8.5 (S1-3+S7 VT22%, 4.73 Calmar!)",
+                "TURBO-6 SHIELD v9.0 (S1-5+S7 VT18%, 1.98 Sh / 4.86 Cal!)",
+                "TURBO-4 SHIELD v9.0 (S1-3+S7 VT20%, 1.93 Sh / 4.97 Cal!)",
                 "ZERO-OPT DUAL v7.0 (7+SafeHaven 1.92 Sh!)",
                 "ZERO-OPT CRASH-SHIELD v8.0 (5d Asym Brake -10.4% DD)",
                 "APEX-DUAL v7.0 DYNAMIC SUPER-ENSEMBLE (Balanced)",
@@ -185,7 +186,7 @@ def main() -> None:
             index=0,
             horizontal=True,
         )
-        lev_choice = st.radio("Margin Leverage (Net of 6.5%/yr borrow cost):", [1.0, 1.25, 1.38, 1.50, 1.75], index=0, horizontal=True)
+        lev_choice = st.radio("Margin Leverage (Net of 6.5%/yr borrow cost):", [1.0, 1.25, 1.48, 1.66, 1.75], index=0, horizontal=True)
         daily_borrow = (1.0 + 0.065) ** (1.0 / TRADING_DAYS) - 1.0
 
         dyn_w_df = None

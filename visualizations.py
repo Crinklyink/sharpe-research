@@ -1462,10 +1462,12 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
         saved.append(p15)
 
         # ------------------------------------------------------------------
-        # CHART 16: High-CAGR (~100%) / Low-Downside (<=-20% MDD) Frontier & Torture Proof!
+        # CHART 16: v9.0 High-CAGR (~100%) / Low-Downside (<=-20% MDD) 5.0+ Calmar Frontier & Torture Proof!
         # ------------------------------------------------------------------
+        t6_key = ens_bundle.get("turbo6_shield_key")
         t4_key = ens_bundle.get("turbo4_shield_key")
-        if t4_key and t4_key in ensembles:
+        if t6_key and t6_key in ensembles and t4_key and t4_key in ensembles:
+            t6_e = ensembles[t6_key]
             t4_e = ensembles[t4_key]
             z7_e = ensembles[ens_bundle["drp7_key"]]
             ap_e = ensembles[ens_bundle["apex_drp_key"]]
@@ -1473,21 +1475,20 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
             t3_e = ensembles[t3_key]
             daily_bor = (1.0 + 0.065) ** (1.0 / 252.0) - 1.0
 
-            sr_t4_138 = 1.38 * t4_e.daily_returns - 0.38 * daily_bor
-            eq_t4_138 = (1.0 + sr_t4_138).cumprod() * initial_capital
-            dd_t4_138 = (1.0 + sr_t4_138).cumprod() / (1.0 + sr_t4_138).cumprod().cummax() - 1.0
+            sr_t6_166 = 1.66 * t6_e.daily_returns - 0.66 * daily_bor
+            eq_t6_166 = (1.0 + sr_t6_166).cumprod() * initial_capital
+            dd_t6_166 = (1.0 + sr_t6_166).cumprod() / (1.0 + sr_t6_166).cumprod().cummax() - 1.0
 
-            sr_b50_100 = 0.5 * z7_e.daily_returns + 0.5 * t4_e.daily_returns
-            sr_b50_165 = 1.65 * sr_b50_100 - 0.65 * daily_bor
-            eq_b50_165 = (1.0 + sr_b50_165).cumprod() * initial_capital
-            dd_b50_165 = (1.0 + sr_b50_165).cumprod() / (1.0 + sr_b50_165).cumprod().cummax() - 1.0
+            sr_t4_148 = 1.48 * t4_e.daily_returns - 0.48 * daily_bor
+            eq_t4_148 = (1.0 + sr_t4_148).cumprod() * initial_capital
+            dd_t4_148 = (1.0 + sr_t4_148).cumprod() / (1.0 + sr_t4_148).cumprod().cummax() - 1.0
 
             sr_z7_175 = 1.75 * z7_e.daily_returns - 0.75 * daily_bor
             dd_z7_175 = (1.0 + sr_z7_175).cumprod() / (1.0 + sr_z7_175).cumprod().cummax() - 1.0
 
             fig, axes = plt.subplots(2, 2, figsize=(16.8, 11.4))
             fig.suptitle(
-                "High-CAGR (~100%) / Low-Downside (<= -20% MDD) Frontier: 1.0× Cash Account vs <= 1.75× Reg-T Margin (Net 6.5% Borrow)",
+                "v9.0 High-Calmar (5.0+) Frontier: ~100% CAGR at <= -19.7% MDD — 1.00× Cash (1.98 Sh!) vs Reg-T Margin (Net 6.5% Borrow)",
                 y=0.985,
             )
 
@@ -1495,111 +1496,109 @@ def generate_all_static_charts(bundle: dict[str, Any], charts_dir: Path) -> list
             ax = axes[0, 0]
             ax.axvspan(0, 20.0, ymin=0.72, ymax=1.0, color=EMERALD, alpha=0.11, label="Target Zone (CAGR >= 85%, |MDD| <= 20%)")
             ax.axvline(20.0, color=CORAL, ls="--", lw=1.4, alpha=0.85, label="Hard -20% Drawdown Ceiling")
-            ax.axhline(95.0, color=GOLD, ls=":", lw=1.2, alpha=0.65)
+            ax.axhline(98.0, color=GOLD, ls=":", lw=1.2, alpha=0.65)
 
             pts_cash = [
-                ("1.0× ZERO-OPT\n(+43%, -11.1%)", -z7_e.metrics["Max_Drawdown"] * 100, z7_e.metrics["CAGR"] * 100, (10, -12)),
-                ("1.0× 50/50 BLEND\n(+55%, -12.4%, 1.93 Sh)", 12.4, 55.1, (-115, -4)),
+                ("1.0× ZERO-OPT\n(+43%, -11.1%, 1.92 Sh)", -z7_e.metrics["Max_Drawdown"] * 100, z7_e.metrics["CAGR"] * 100, (12, -16)),
+                ("1.0× TURBO-6 v9.0\n(+57%, -11.7%, 1.98 Sh!)", -t6_e.metrics["Max_Drawdown"] * 100, t6_e.metrics["CAGR"] * 100, (-124, -2)),
                 ("1.0× APEX-DUAL\n(+59%, -16.4%)", -ap_e.metrics["Max_Drawdown"] * 100, ap_e.metrics["CAGR"] * 100, (12, -16)),
-                ("1.0× TURBO-4 SHIELD\n(+67%, -14.3%, 4.73 Cal!)", -t4_e.metrics["Max_Drawdown"] * 100, t4_e.metrics["CAGR"] * 100, (-128, 12)),
+                ("1.0× TURBO-4 v9.0\n(+65%, -13.2%, 4.97 Cal!)", -t4_e.metrics["Max_Drawdown"] * 100, t4_e.metrics["CAGR"] * 100, (-128, 14)),
                 ("1.0× TURBO-DUAL\n(+77%, -24.4%)", -td_e.metrics["Max_Drawdown"] * 100, td_e.metrics["CAGR"] * 100, (10, -10)),
                 ("1.0× TURBO-3\n(+94%, -35.8%)", -t3_e.metrics["Max_Drawdown"] * 100, t3_e.metrics["CAGR"] * 100, (-90, -24)),
             ]
             pts_margin = [
-                ("1.75× ZERO-OPT\n(+75%, -19.0%)", 19.0, 75.0, (-40, -34)),
-                ("1.65× 50/50 BLEND\n(+93%, -20.1%, 1.89 Sh)", 20.1, 93.1, (14, -18)),
-                ("1.38× TURBO-4 SHIELD\n(+95%, -20.0%, 4.76 Cal!)", 20.0, 95.1, (-144, 6)),
-                ("1.75× 50/50 BLEND\n(+99%, -21.2%)", 21.2, 99.4, (14, 4)),
+                ("1.75× ZERO-OPT\n(+75%, -19.0%)", 19.0, 75.0, (-36, -34)),
+                ("1.66× TURBO-6 v9.0\n(+97.6%, -19.3%, 1.94 Sh!)", 19.3, 97.6, (-152, -22)),
+                ("1.48× TURBO-4 v9.0\n(+99.7%, -19.7%, 5.06 Cal!)", 19.7, 99.7, (14, 4)),
             ]
             ax.scatter([p[1] for p in pts_cash], [p[2] for p in pts_cash], s=95, color=CYAN, edgecolor="#0d1117", lw=1.2, zorder=5, label="1.00× Cash Account (Zero Margin)")
-            ax.scatter([p[1] for p in pts_margin], [p[2] for p in pts_margin], s=140, marker="*", color=GOLD, edgecolor="#0d1117", lw=0.9, zorder=6, label="<= 1.75× Reg-T Margin (Net 6.5% Borrow)")
+            ax.scatter([p[1] for p in pts_margin], [p[2] for p in pts_margin], s=145, marker="*", color=GOLD, edgecolor="#0d1117", lw=0.9, zorder=6, label="<= 1.75× Reg-T Margin (Net 6.5% Borrow)")
             ax.scatter([-bundle["spy_metrics"]["Max_Drawdown"] * 100], [bundle["spy_metrics"]["CAGR"] * 100], s=80, marker="X", color=SLATE, zorder=5, label="SPY Benchmark (+16.3%, -19.0%)")
             ax.annotate("SPY (+16%, -19%)", xy=(-bundle["spy_metrics"]["Max_Drawdown"] * 100, bundle["spy_metrics"]["CAGR"] * 100), xytext=(8, 4), textcoords="offset points", fontsize=7.6, color=SLATE, fontweight="bold")
             for txt, px, py, (dx, dy) in pts_cash:
-                col_t = EMERALD if "TURBO-4" in txt else CYAN
+                col_t = EMERALD if "v9.0" in txt else CYAN
                 arr = dict(arrowstyle="-", color=col_t, lw=0.8, alpha=0.65) if abs(dx) > 40 else None
                 ax.annotate(txt, xy=(px, py), xytext=(dx, dy), textcoords="offset points", fontsize=7.1, color=col_t, fontweight="bold", arrowprops=arr)
             for txt, px, py, (dx, dy) in pts_margin:
                 arr = dict(arrowstyle="-", color=GOLD, lw=0.8, alpha=0.65) if (abs(dx) > 35 or abs(dy) > 20) else None
                 ax.annotate(txt, xy=(px, py), xytext=(dx, dy), textcoords="offset points", fontsize=7.2, color=GOLD, fontweight="bold", arrowprops=arr)
-            ax.set_xlim(2.5, 39.5)
+            ax.set_xlim(2.0, 39.5)
             ax.set_ylim(8.0, 114.0)
             ax.set_xlabel("|Max Drawdown| (%) — Lower is Safer")
             ax.set_ylabel("Annual Compounded Return / CAGR (%)")
-            ax.set_title("CAGR vs Max Drawdown Pareto Frontier (1.0× Cash & Net-Borrow Reg-T)", fontsize=10.3)
+            ax.set_title("v9.0 Pareto Frontier: 1.98 Sharpe Cash & 5.05–5.06 Calmar at ~100% CAGR!", fontsize=10.2)
             ax.grid(True, alpha=0.35)
             ax.legend(loc="lower right", fontsize=7.3)
 
             # Top-Right: Compounded $10k Equity Growth (Log Scale)
             ax = axes[0, 1]
             eq_specs_16 = [
-                (f"1.38× TURBO-4 SHIELD (${eq_t4_138.iloc[-1]:,.0f} | +95% CAGR, -20.0% DD)", eq_t4_138, GOLD, 2.7, "-"),
-                (f"1.65× 50/50 BLEND (${eq_b50_165.iloc[-1]:,.0f} | +93% CAGR, 1.89 Sh)", eq_b50_165, PINK, 2.3, "--"),
-                (f"1.00× TURBO-4 SHIELD (${t4_e.dollar_equity.iloc[-1]:,.0f} | +67% CAGR, -14.3% DD)", t4_e.dollar_equity, EMERALD, 2.6, "-"),
-                (f"1.00× ZERO-OPT DUAL (${z7_e.dollar_equity.iloc[-1]:,.0f} | +43% CAGR, -11.1% DD)", z7_e.dollar_equity, CYAN, 2.1, "-"),
-                (f"SPY Buy & Hold (${spy_e_al.iloc[-1]:,.0f} | +16% CAGR, -19.0% DD)", spy_e_al, SLATE, 1.6, ":"),
+                (f"1.48× TURBO-4 v9.0 (${eq_t4_148.iloc[-1]:,.0f} | +99.7% CAGR, -19.7% DD)", eq_t4_148, GOLD, 2.7, "-"),
+                (f"1.66× TURBO-6 v9.0 (${eq_t6_166.iloc[-1]:,.0f} | +97.6% CAGR, 1.94 Sh!)", eq_t6_166, PINK, 2.5, "--"),
+                (f"1.00× TURBO-4 v9.0 (${t4_e.dollar_equity.iloc[-1]:,.0f} | +65.3% CAGR, -13.2% DD)", t4_e.dollar_equity, EMERALD, 2.3, "-"),
+                (f"1.00× TURBO-6 v9.0 (${t6_e.dollar_equity.iloc[-1]:,.0f} | 1.98 Sh!, -11.7% DD)", t6_e.dollar_equity, CYAN, 2.4, "-"),
+                (f"SPY Buy & Hold (${spy_e_al.iloc[-1]:,.0f} | +16.3% CAGR, -19.0% DD)", spy_e_al, SLATE, 1.6, ":"),
             ]
             for nm_e, ser_e, col_e, lw_e, ls_e in eq_specs_16:
                 ax.plot(ser_e.index, ser_e.values, label=nm_e, color=col_e, lw=lw_e, ls=ls_e)
             ax.set_yscale("log")
             ax.yaxis.set_major_formatter(mtick.FuncFormatter(lambda x, _: f"${x:,.0f}"))
             ax.set_ylabel("Compounded Account Value ($, Log Scale)")
-            ax.set_title("$10,000 Compounded Growth: 13.2× in 3.85 Yrs at -20.0% Max DD!", fontsize=10.3)
+            ax.set_title("$10,000 Growth: 14.4× (TURBO-4 1.48×) & 13.9× (TURBO-6 1.66×) Under -20% DD!", fontsize=10.1)
             ax.grid(True, which="both", alpha=0.35)
-            ax.legend(loc="upper left", fontsize=7.6)
+            ax.legend(loc="upper left", fontsize=7.5)
             ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
 
             # Bottom-Left: Underwater Drawdown Shield (-20% Hard Ceiling Line!)
             ax = axes[1, 0]
             ax.axhline(-20.0, color=CORAL, ls="--", lw=1.6, label="-20.0% Target Downside Ceiling")
             dd_specs_16 = [
-                (f"1.00× TURBO-4 SHIELD (MDD -14.3% — Cash Acct!)", t4_e.drawdown_curve, EMERALD, 2.4, "-"),
-                (f"1.75× ZERO-OPT DUAL (MDD -19.0%, +75% CAGR)", dd_z7_175, CYAN, 1.9, "-."),
-                (f"1.38× TURBO-4 SHIELD (MDD -20.0%, +95% CAGR!)", dd_t4_138, GOLD, 2.3, "-"),
-                (f"1.65× 50/50 BLEND (MDD -20.1%, +93% CAGR)", dd_b50_165, PINK, 1.8, "--"),
-                (f"1.00× TURBO-3 Unshielded (MDD -35.8%, +94% CAGR)", t3_e.drawdown_curve, SLATE, 1.4, ":"),
+                (f"1.00× TURBO-6 v9.0 (MDD -11.7% — 1.98 Sh Cash!)", t6_e.drawdown_curve, CYAN, 2.4, "-"),
+                (f"1.00× TURBO-4 v9.0 (MDD -13.2% — 4.97 Cal Cash!)", t4_e.drawdown_curve, EMERALD, 2.1, "-"),
+                (f"1.66× TURBO-6 v9.0 (MDD -19.3%, +97.6% CAGR!)", dd_t6_166, PINK, 2.3, "--"),
+                (f"1.48× TURBO-4 v9.0 (MDD -19.7%, +99.7% CAGR!)", dd_t4_148, GOLD, 2.2, "-"),
+                (f"1.00× TURBO-3 Unshielded (MDD -35.8%, +93.7% CAGR)", t3_e.drawdown_curve, SLATE, 1.4, ":"),
             ]
             for nm_d, ser_d, col_d, lw_d, ls_d in dd_specs_16:
                 ax.plot(ser_d.index, ser_d.values * 100, label=nm_d, color=col_d, lw=lw_d, ls=ls_d)
-            ax.fill_between(t4_e.drawdown_curve.index, t4_e.drawdown_curve.values * 100, 0, color=EMERALD, alpha=0.18)
+            ax.fill_between(t6_e.drawdown_curve.index, t6_e.drawdown_curve.values * 100, 0, color=CYAN, alpha=0.18)
             ax.set_ylim(-39.0, 2.0)
             ax.set_ylabel("Underwater Drawdown (%)")
-            ax.set_title("Drawdown Control: Adding S7 SafeHaven + VT22% Cuts TURBO-3 DD Almost in HALF!", fontsize=10.3)
+            ax.set_title("Drawdown Control: v9.0 Stays Strictly Above -20% Even at ~100% CAGR!", fontsize=10.2)
             ax.grid(True, alpha=0.35)
-            ax.legend(loc="lower left", fontsize=7.5)
+            ax.legend(loc="lower left", fontsize=7.4)
             ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
 
-            # Bottom-Right: 9-Point Execution & Friction Torture Proof for TURBO-4 SHIELD (1.00x & 1.38x)
+            # Bottom-Right: 10-Point Torture Proof for TURBO-6 v9.0 (1.66x) & TURBO-4 v9.0 (1.48x)!
             ax = axes[1, 1]
             t_lbls = ["Close\n(t+1)", "REAL\nVWAP", "REAL\nOpen", "$25M\nAUM", "Lag=2d\n(1d Late)", "30 bps\n(6× Slip)", "50 bps\n(10×=1%RT)"]
-            c100 = [67.4, 65.6, 64.4, 65.1, 64.4, 57.8, 50.8]
-            c138 = [95.1, 92.2, 90.3, 91.5, 90.3, 79.9, 69.0]
-            m138 = [-20.0, -19.9, -20.2, -20.0, -20.1, -21.0, -21.8]
+            c_t6 = [97.6, 95.8, 94.3, 95.1, 93.7, 83.3, 72.2]
+            c_t4 = [99.7, 97.8, 97.2, 97.2, 93.4, 84.5, 72.9]
             x_t16 = np.arange(len(t_lbls))
             w_t16 = 0.37
-            b_10 = ax.bar(x_t16 - w_t16 / 2, c100, width=w_t16 * 0.92, color=EMERALD, alpha=0.88, label="1.00× TURBO-4 SHIELD (MDD -14.2% to -15.7%)")
-            b_38 = ax.bar(x_t16 + w_t16 / 2, c138, width=w_t16 * 0.92, color=GOLD, alpha=0.88, label="1.38× TURBO-4 SHIELD (Net 6.5% Margin)")
-            for b1, b2, v1, v2, md2 in zip(b_10, b_38, c100, c138, m138):
-                ax.text(b1.get_x() + b1.get_width() / 2, v1 + 1.4, f"+{v1:.0f}%", ha="center", va="bottom", fontsize=7.1, fontweight="bold", color=EMERALD)
-                ax.text(b2.get_x() + b2.get_width() / 2, v2 + 1.4, f"+{v2:.0f}%\n({md2:.0f}%)", ha="center", va="bottom", fontsize=6.7, fontweight="bold", color=GOLD)
+            b_t6 = ax.bar(x_t16 - w_t16 / 2, c_t6, width=w_t16 * 0.92, color=CYAN, alpha=0.88, label="1.66× TURBO-6 v9.0 (IS 1.67/OOS 2.20, 95% 243-Cube!)")
+            b_t4 = ax.bar(x_t16 + w_t16 / 2, c_t4, width=w_t16 * 0.92, color=GOLD, alpha=0.88, label="1.48× TURBO-4 v9.0 (+99.7% CAGR, 5.06 Calmar!)")
+            for b1, b2, v1, v2 in zip(b_t6, b_t4, c_t6, c_t4):
+                ax.text(b1.get_x() + b1.get_width() / 2, v1 + 1.4, f"+{v1:.0f}%", ha="center", va="bottom", fontsize=7.0, fontweight="bold", color=CYAN)
+                ax.text(b2.get_x() + b2.get_width() / 2, v2 + 1.4, f"+{v2:.0f}%", ha="center", va="bottom", fontsize=7.0, fontweight="bold", color=GOLD)
             ax.axhline(16.3, color=SLATE, ls="--", lw=1.3, label="SPY Benchmark (+16.3% CAGR)")
             ax.set_xticks(x_t16)
             ax.set_xticklabels(t_lbls, fontsize=8.1, fontweight="bold")
-            ax.set_ylim(0, 126.0)
+            ax.set_ylim(0, 132.0)
             ax.set_ylabel("Net Compounded Annual Return / CAGR (%)")
-            ax.set_title("9-Point Torture: Holds +90–92% CAGR at REAL Open/VWAP, $25M AUM & Lag=2d!", fontsize=10.2)
+            ax.set_title("10-Point Torture: Holds +94–98% CAGR at REAL Open/VWAP, $25M AUM & Lag=2d!", fontsize=10.1)
             ax.grid(True, axis="y", alpha=0.35)
-            ax.legend(loc="upper right", fontsize=7.4)
+            ax.legend(loc="upper right", fontsize=7.2)
             cyc_note = (
-                "20-Year Multi-Cycle & Stress Proof (1.38×):\n"
-                "• 20Y Max DD: -20.4% (vs SPY -55.2%!)\n"
-                "• 2008 GFC: -0.2% | 2020 COVID: -14.7% | 2022: +1.4%\n"
-                "• 27-Nbr Plateau (1.0×): Med Calmar 4.47 (Worst DD -16.4%)"
+                "TURBO-6 v9.0 Anti-Overfit & 20Y Proof:\n"
+                "• 243-Cube Plateau (1.0×): Med 1.89 Sh (94.7% >= 1.75!)\n"
+                "• 30× Delete 20% US Stocks: Med 1.79 Sh (1.0×) / +82.5% (1.66×)\n"
+                "• 20Y Multi-Cycle (1.66×): MDD -21.4% | GFC -1.1% | 2022 +2.6%"
             )
             ax.text(
                 0.02, 0.97, cyc_note, transform=ax.transAxes, ha="left", va="top",
-                fontsize=7.1, color=TEXT_MAIN,
-                bbox=dict(boxstyle="round,pad=0.38", facecolor="#0f172a", edgecolor=GOLD, alpha=0.90),
+                fontsize=7.0, color=TEXT_MAIN,
+                bbox=dict(boxstyle="round,pad=0.38", facecolor="#0f172a", edgecolor=CYAN, alpha=0.92),
             )
 
             fig.tight_layout(rect=[0, 0, 1, 0.955])

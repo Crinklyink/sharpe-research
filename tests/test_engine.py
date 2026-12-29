@@ -403,6 +403,28 @@ class TestQuantEngineIntegrity(unittest.TestCase):
         if float(l1.max()) > 1.05:
             self.assertGreater(float((1.0 + r1).prod()), float((1.0 + r_hi_bor).prod()))
 
+    def test_v9_turbo6_and_turbo4_shield_zero_lookahead(self) -> None:
+        """Verify v9.0 TURBO-6 SHIELD (TotVol20^1.5 x DualSort^1.0 + VT18%) & TURBO-4 SHIELD have strict zero lookahead."""
+        from ensemble_engine import DYNAMIC_ENSEMBLE_SPECS
+
+        rng = np.random.default_rng(909)
+        dates = pd.bdate_range("2023-01-02", periods=360)
+        rdf = pd.DataFrame(rng.normal(0.0011, 0.013, size=(360, 8)), index=dates, columns=[f"S{i}" for i in range(1, 9)])
+        cdf = pd.DataFrame(0.08, index=dates, columns=rdf.columns)
+        rdf_sh = rdf.copy(); rdf_sh.iloc[241:] = -0.25
+
+        for spec_key in (
+            "TURBO-6 SHIELD v9.0 (S1-5+S7 VT18%, 1.98 Sh / 4.86 Cal!)",
+            "TURBO-4 SHIELD v9.0 (S1-3+S7 VT20%, 1.93 Sh / 4.97 Cal!)",
+        ):
+            self.assertIn(spec_key, DYNAMIC_ENSEMBLE_SPECS)
+            _, lb, pwr, reb_d, priors_l, s_win, s_pow, db, p_vt, r_mode, dual_s = DYNAMIC_ENSEMBLE_SPECS[spec_key]
+            p_arr = np.array(priors_l, dtype=np.float64); p_arr /= p_arr.sum()
+            r1, _, w1 = run_dynamic_downside_risk_parity(rdf, cdf, lb, pwr, reb_d, p_arr, 5.0, 1, sortino_window=s_win, sortino_power=s_pow, deadband=db, port_vol_target=p_vt, risk_mode=r_mode, dual_sortino=dual_s)
+            r2, _, _ = run_dynamic_downside_risk_parity(rdf_sh, cdf, lb, pwr, reb_d, p_arr, 5.0, 1, sortino_window=s_win, sortino_power=s_pow, deadband=db, port_vol_target=p_vt, risk_mode=r_mode, dual_sortino=dual_s)
+            np.testing.assert_allclose(r1.iloc[:241].values, r2.iloc[:241].values, rtol=0.0, atol=1e-12)
+            self.assertTrue((w1.sum(axis=1) <= 1.0001).all())
+
 
 if __name__ == "__main__":
     unittest.main()
