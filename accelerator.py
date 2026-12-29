@@ -2483,103 +2483,6 @@ def gpu_rolling_alpha_factor(
     return out32.astype(np.float64)
 
 
-def gpu_ohlcv_microstructure_factor(
-    opens_mat: np.ndarray,
-    highs_mat: np.ndarray,
-    lows_mat: np.ndarray,
-    closes_mat: np.ndarray,
-    volumes_mat: np.ndarray,
-    lookback: int = 231,
-    skip_days: int = 21,
-    min_periods: Optional[int] = None,
-    daily_rf: float = 0.0001727,
-    mode: str = "overnight_sharpe",
-) -> Optional[np.ndarray]:
-    """
-    Compute institutional OHLCV microstructure factors across ALL tickers simultaneously on GPU (Kernel 10):
-      - "overnight_sharpe":    Lou-Polk-Skouras (2019) overnight return Sharpe
-      - "intraday_sharpe":     Close/Open intraday return Sharpe
-      - "garman_klass_vol":    5x sharper intraday Garman-Klass annualized volatility
-      - "chaikin_clv_sharpe":  60d dollar-volume-weighted Close-Location Value accumulation x Sharpe
-      - "overnight_dominance": 0.65 * Overnight Sharpe + 0.35 * Close-to-Close Sharpe
-      - "range_efficiency":    Intraday High-Low Kaufman efficiency smoothness x Sharpe
-    """
-    info = _init_opencl()
-    if info is None or "ohlcv" not in _OPENCL_KERNELS_CACHE:
-        return None
-    import pyopencl as cl
-    n_days, n_cols = closes_mat.shape
-    if min_periods is None:
-        min_periods = max(25, int(lookback * 0.8))
-    mode_id = {
-        "overnight_sharpe": 0,
-        "intraday_sharpe": 1,
-        "garman_klass_vol": 2,
-        "chaikin_clv_sharpe": 3,
-        "overnight_dominance": 4,
-        "range_efficiency": 5,
-    }[mode]
-    mf = cl.mem_flags
-    def _ro(a):
-        return cl.Buffer(_OPENCL_CTX, mf.READ_ONLY | mf.COPY_HOST_PTR, hostbuf=np.ascontiguousarray(a, dtype=np.float32))
-    out32 = np.empty((n_days, n_cols), dtype=np.float32)
-    b_o = cl.Buffer(_OPENCL_CTX, mf.WRITE_ONLY, out32.nbytes)
-    _OPENCL_KERNELS_CACHE["ohlcv"](
-        _OPENCL_QUEUE, (n_cols,), None,
-        _ro(opens_mat), _ro(highs_mat), _ro(lows_mat), _ro(closes_mat), _ro(volumes_mat),
-        np.int32(n_days), np.int32(n_cols), np.int32(lookback), np.int32(skip_days),
-        np.int32(min_periods), np.float32(daily_rf), np.int32(mode_id), b_o,
-    )
-    cl.enqueue_copy(_OPENCL_QUEUE, out32, b_o).wait()
-    return out32.astype(np.float64)
-
-
-def gpu_eval_dynamic_policy_window(
-    sleeve_returns_mat: np.ndarray,   # [T_total, M]
-    risk_features_cube: np.ndarray,   # [N_risk, T_total, M]
-    mom_features_cube: np.ndarray,    # [N_mom,  T_total, M]
-    p_rid: np.ndarray,
-    p_prq: np.ndarray,
-    p_mid: np.ndarray,
-    p_pmq: np.ndarray,
-    p_reb: np.ndarray,
-    p_db: np.ndarray,
-    p_pvt: np.ndarray,
-    p_priors: np.ndarray,             # [N_pol, M]
-    t_start: int,
-    t_end: int,
-    daily_rf: float = 0.0001727,
-    slip_bps: float = 5.0,
-    stress_bps: float = 15.0,
-) -> Optional[np.ndarray]:
-    """
-    Evaluate N_pol deterministic dynamic multi-asset policies strictly inside past window
-    [t_start, t_end) in ~2ms on RX 7900 XT (Kernel 11).
-    Returns [N_pol, 6]: Sharpe, Stress15_Sh, Calmar, MDD, WorstHalf_Sh, CAGR.
-    """
-    info = _init_opencl()
-    if info is None or "wf_win" not in _OPENCL_KERNELS_CACHE:
-        return None
-    import pyopencl as cl
-    mf = cl.mem_flags
-    T_total, M = sleeve_returns_mat.shape
-    N_pol = len(p_rid)
-    def _ro(a, dt):
-        return cl.Buffer(_OPENCL_CTX, mf.READ_ONLY | mf.COPY_HOST_PTR, hostbuf=np.ascontiguousarray(a, dtype=dt))
-    out32 = np.empty((N_pol, 6), dtype=np.float32)
-    b_o = cl.Buffer(_OPENCL_CTX, mf.WRITE_ONLY, out32.nbytes)
-    _OPENCL_KERNELS_CACHE["wf_win"](
-        _OPENCL_QUEUE, (N_pol,), None,
-        _ro(sleeve_returns_mat, np.float32), _ro(risk_features_cube, np.float32), _ro(mom_features_cube, np.float32),
-        _ro(p_rid, np.int32), _ro(p_prq, np.int32), _ro(p_mid, np.int32), _ro(p_pmq, np.int32),
-        _ro(p_reb, np.int32), _ro(p_db, np.float32), _ro(p_pvt, np.float32), _ro(p_priors, np.float32),
-        np.int32(T_total), np.int32(M), np.int32(t_start), np.int32(t_end), np.int32(N_pol),
-        np.float32(daily_rf), np.float32(slip_bps), np.float32(stress_bps), b_o,
-    )
-    cl.enqueue_copy(_OPENCL_QUEUE, out32, b_o).wait()
-    return out32.astype(np.float64)
-
-
 DYN_POWER_GRID = [0.00, 0.25, 0.50, 0.75, 1.00, 1.25, 1.50, 2.00]
 
 
@@ -2930,6 +2833,217 @@ def gpu_ohlcv_microstructure_factor(
     return out32.astype(np.float64)
 
 
+def _eval_dyn_window_cpu_impl(
+    S_mat: np.ndarray,
+    F_risk: np.ndarray,
+    F_mom: np.ndarray,
+    p_rid: np.ndarray,
+    p_prq: np.ndarray,
+    p_mid: np.ndarray,
+    p_pmq: np.ndarray,
+    p_reb: np.ndarray,
+    p_db: np.ndarray,
+    p_pvt: np.ndarray,
+    p_priors: np.ndarray,
+    t_start: int,
+    t_end: int,
+    daily_rf: float,
+    slip_bps: float,
+    stress_bps: float,
+    power_grid: np.ndarray,
+) -> np.ndarray:
+    """Exact CPU mirror of OpenCL Kernel 11 (`eval_dyn_window_gpu`) for CPU-only CI/machines."""
+    N_pol = len(p_rid)
+    M = S_mat.shape[1]
+    out = np.zeros((N_pol, 6), dtype=np.float64)
+    length = t_end - t_start
+    mid = t_start + length // 2
+    slip_rate = slip_bps / 10000.0
+    stress_rate = stress_bps / 10000.0
+    inv_l = 1.0 / float(max(2, length))
+
+    for gid in range(N_pol):
+        r_id = int(p_rid[gid])
+        pr = float(power_grid[int(p_prq[gid])])
+        m_id = int(p_mid[gid])
+        pm = float(power_grid[int(p_pmq[gid])])
+        reb = int(p_reb[gid])
+        db = float(p_db[gid])
+        pvt = float(p_pvt[gid])
+
+        w_curr = np.zeros(M, dtype=np.float64)
+        w_new = np.zeros(M, dtype=np.float64)
+        ring_r = np.zeros(20, dtype=np.float64)
+
+        wsum0 = 0.0
+        for j in range(M):
+            pj = float(p_priors[gid, j])
+            if pj <= 0.0:
+                w_curr[j] = 0.0
+                continue
+            rf = max(1e-6, float(F_risk[r_id, t_start, j]))
+            mf = 1.0 if m_id == 0 else max(1e-6, float(F_mom[m_id, t_start, j]))
+            raw = pj * (mf ** pm) / (rf ** pr)
+            w_curr[j] = raw
+            wsum0 += raw
+        if wsum0 > 1e-9:
+            inv0 = 1.0 / wsum0
+            for j in range(M):
+                w_curr[j] *= inv0
+        else:
+            for j in range(M):
+                w_curr[j] = float(p_priors[gid, j])
+
+        scale_curr = 1.0
+        ring_cnt = 0
+        eq = 1.0
+        peak = 1.0
+        mdd = 0.0
+        s_ex = 0.0; s_ex2 = 0.0
+        s_st = 0.0; s_st2 = 0.0
+        s_h1 = 0.0; s_h12 = 0.0; n1 = 0
+        s_h2 = 0.0; s_h22 = 0.0; n2 = 0
+
+        for t in range(t_start, t_end):
+            r_raw = 0.0
+            for j in range(M):
+                r_raw += w_curr[j] * float(S_mat[t, j])
+            rb = scale_curr * r_raw + (1.0 - scale_curr) * daily_rf
+            rs = rb
+
+            if t > t_start and ((t - t_start) % reb) == 0:
+                wsum = 0.0
+                for j in range(M):
+                    pj = float(p_priors[gid, j])
+                    if pj <= 0.0:
+                        w_new[j] = 0.0
+                        continue
+                    rf = max(1e-6, float(F_risk[r_id, t, j]))
+                    mf = 1.0 if m_id == 0 else max(1e-6, float(F_mom[m_id, t, j]))
+                    raw = pj * (mf ** pm) / (rf ** pr)
+                    w_new[j] = raw
+                    wsum += raw
+                if wsum > 1e-9:
+                    invs = 1.0 / wsum
+                    for j in range(M):
+                        w_new[j] *= invs
+                else:
+                    for j in range(M):
+                        w_new[j] = w_curr[j]
+
+                scale_new = 1.0
+                if pvt > 0.0 and ring_cnt >= 20:
+                    dsq = 0.0
+                    for k in range(20):
+                        rk = ring_r[k]
+                        if rk < 0.0:
+                            dsq += rk * rk
+                    pdv = np.sqrt(dsq * (2.0 * 252.0 / 20.0))
+                    if pdv > pvt:
+                        scale_new = pvt / pdv
+
+                l1 = 0.0
+                for j in range(M):
+                    l1 += abs(scale_new * w_new[j] - scale_curr * w_curr[j])
+                if 0.5 * l1 >= db or abs(scale_new - scale_curr) >= 0.08:
+                    rb -= l1 * slip_rate
+                    rs -= l1 * stress_rate
+                    for j in range(M):
+                        w_curr[j] = w_new[j]
+                    scale_curr = scale_new
+
+            ring_r[ring_cnt % 20] = r_raw
+            ring_cnt += 1
+
+            eq *= (1.0 + rb)
+            if eq > peak:
+                peak = eq
+            dd = eq / peak - 1.0
+            if dd < mdd:
+                mdd = dd
+
+            ex = rb - daily_rf
+            exs = rs - daily_rf
+            s_ex += ex; s_ex2 += ex * ex
+            s_st += exs; s_st2 += exs * exs
+            if t < mid:
+                s_h1 += ex; s_h12 += ex * ex; n1 += 1
+            else:
+                s_h2 += ex; s_h22 += ex * ex; n2 += 1
+
+        m_ex = s_ex * inv_l
+        v_ex = (s_ex2 - float(length) * m_ex * m_ex) / float(max(1, length - 1))
+        sh = (m_ex / np.sqrt(v_ex) * 15.874507866387544) if v_ex > 1e-12 else 0.0
+
+        m_st = s_st * inv_l
+        v_st = (s_st2 - float(length) * m_st * m_st) / float(max(1, length - 1))
+        st_sh = (m_st / np.sqrt(v_st) * 15.874507866387544) if v_st > 1e-12 else 0.0
+
+        m1 = s_h1 / float(max(2, n1))
+        v1 = (s_h12 - float(n1) * m1 * m1) / float(max(1, n1 - 1))
+        sh1 = (m1 / np.sqrt(v1) * 15.874507866387544) if v1 > 1e-12 else 0.0
+
+        m2 = s_h2 / float(max(2, n2))
+        v2 = (s_h22 - float(n2) * m2 * m2) / float(max(1, n2 - 1))
+        sh2 = (m2 / np.sqrt(v2) * 15.874507866387544) if v2 > 1e-12 else 0.0
+
+        cagr = (eq ** (252.0 * inv_l) - 1.0) if eq > 1e-6 else -1.0
+        calmar = (cagr / (-mdd)) if mdd < -0.01 else 0.0
+
+        out[gid, 0] = sh
+        out[gid, 1] = st_sh
+        out[gid, 2] = calmar
+        out[gid, 3] = mdd
+        out[gid, 4] = sh1 if sh1 < sh2 else sh2
+        out[gid, 5] = cagr
+    return out
+
+
+_EVAL_DYN_WINDOW_CPU_JIT = None
+
+
+def _eval_dyn_window_cpu(
+    S_mat: np.ndarray,
+    F_risk: np.ndarray,
+    F_mom: np.ndarray,
+    p_rid: np.ndarray,
+    p_prq: np.ndarray,
+    p_mid: np.ndarray,
+    p_pmq: np.ndarray,
+    p_reb: np.ndarray,
+    p_db: np.ndarray,
+    p_pvt: np.ndarray,
+    p_priors: np.ndarray,
+    t_start: int,
+    t_end: int,
+    daily_rf: float,
+    slip_bps: float,
+    stress_bps: float,
+) -> np.ndarray:
+    global _EVAL_DYN_WINDOW_CPU_JIT
+    if _EVAL_DYN_WINDOW_CPU_JIT is None:
+        try:
+            from numba import njit
+            _EVAL_DYN_WINDOW_CPU_JIT = njit(cache=False)(_eval_dyn_window_cpu_impl)
+        except Exception:
+            _EVAL_DYN_WINDOW_CPU_JIT = _eval_dyn_window_cpu_impl
+    return _EVAL_DYN_WINDOW_CPU_JIT(
+        np.ascontiguousarray(S_mat, dtype=np.float64),
+        np.ascontiguousarray(F_risk, dtype=np.float64),
+        np.ascontiguousarray(F_mom, dtype=np.float64),
+        np.ascontiguousarray(p_rid, dtype=np.int32),
+        np.ascontiguousarray(p_prq, dtype=np.int32),
+        np.ascontiguousarray(p_mid, dtype=np.int32),
+        np.ascontiguousarray(p_pmq, dtype=np.int32),
+        np.ascontiguousarray(p_reb, dtype=np.int32),
+        np.ascontiguousarray(p_db, dtype=np.float64),
+        np.ascontiguousarray(p_pvt, dtype=np.float64),
+        np.ascontiguousarray(p_priors, dtype=np.float64),
+        int(t_start), int(t_end), float(daily_rf), float(slip_bps), float(stress_bps),
+        np.asarray(DYN_POWER_GRID, dtype=np.float64),
+    )
+
+
 def gpu_eval_dynamic_policy_window(
     sleeve_returns_mat: np.ndarray,   # [T_total, M]
     risk_features_cube: np.ndarray,   # [N_risk, T_total, M]
@@ -2947,15 +3061,19 @@ def gpu_eval_dynamic_policy_window(
     daily_rf: float = 0.0001727,
     slip_bps: float = 5.0,
     stress_bps: float = 15.0,
-) -> Optional[np.ndarray]:
+) -> np.ndarray:
     """
     Evaluate N_pol deterministic dynamic multi-asset policies strictly inside past window
-    [t_start, t_end) in ~2ms on RX 7900 XT (Kernel 11).
+    [t_start, t_end) in ~2ms on RX 7900 XT (Kernel 11), with automatic exact Numba CPU fallback!
     Returns [N_pol, 6]: Sharpe, Stress15_Sh, Calmar, MDD, WorstHalf_Sh, CAGR.
     """
     info = _init_opencl()
     if info is None or "wf_win" not in _OPENCL_KERNELS_CACHE:
-        return None
+        return _eval_dyn_window_cpu(
+            sleeve_returns_mat, risk_features_cube, mom_features_cube,
+            p_rid, p_prq, p_mid, p_pmq, p_reb, p_db, p_pvt, p_priors,
+            t_start, t_end, daily_rf, slip_bps, stress_bps,
+        )
     import pyopencl as cl
     mf = cl.mem_flags
     T_total, M = sleeve_returns_mat.shape
